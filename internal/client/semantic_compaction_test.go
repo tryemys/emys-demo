@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
 	"context"
@@ -51,9 +51,8 @@ func TestRunSemanticCompactionSavesThenVerifiesAndPrunesOnSkippedRun(t *testing.
 	if err != nil {
 		t.Fatalf("runSemanticCompaction() error = %v", err)
 	}
-	if report.compact.statsBefore.Segments != 2 || report.compact.statsAfter.Segments != 1 {
-		t.Fatalf("segments before/after = %d/%d, want 2/1",
-			report.compact.statsBefore.Segments, report.compact.statsAfter.Segments)
+	if got := semanticService.Statistics().Segments; got != 1 {
+		t.Fatalf("segments after compaction = %d, want 1", got)
 	}
 	if report.generation.ID != generation.ID+1 {
 		t.Fatalf("generation = %d, want %d", report.generation.ID, generation.ID+1)
@@ -198,9 +197,17 @@ func TestPolicyMaintenanceRetentionAndRecovery(t *testing.T) {
 	}
 	second := r.generation
 	r, err = runSemanticCompaction(ctx, log, &s)
-	if err != nil || !r.skipped || r.generation != second || r.verifyDuration == 0 {
+	if err != nil || !r.skipped || r.generation != second {
 		t.Fatalf("skip: %+v %v", r, err)
 	}
+	// A different valid CURRENT must fail verification even on a policy skip.
+	other := t.TempDir()
+	newCompactionTestService(t, other)
+	s.openOptions.Path = other
+	if skipped, err := runSemanticCompaction(ctx, log, &s); err == nil || !skipped.skipped {
+		t.Fatalf("unverified skip: %+v %v", skipped, err)
+	}
+	s.openOptions.Path = root
 	// Recovery must use disk CURRENT even if the old handle is stale.
 	s.service = newCompactionTestService(t, t.TempDir())
 	old := s.service

@@ -1,7 +1,6 @@
-package main
+package client
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -95,17 +94,15 @@ func buildService(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyGenerat
 		}),
 	)
 
-	if cfg.Mode.Type == "prod" && cfg.FTS.Persistence.Enabled && cfg.FTS.Persistence.LoadOnStart {
+	if cfg.FTS.Persistence.LoadOnStart {
 		svc, ok, err := tryLoadPersistence(log, cfg, keyGen, registry, serviceOpts)
 		if err != nil {
-			if !errors.Is(err, pkgfts.ErrPersistenceRebuildRequired) {
-				return nil, false, err
-			}
-			log.Warn("Persisted FTS index requires rebuild", "error", err)
+			return nil, false, err
 		}
-		if ok {
-			return svc, true, nil
+		if !ok {
+			return nil, false, fmt.Errorf("missing lexical index at %s; run prepare", cfg.FTS.Persistence.Path)
 		}
+		return svc, true, nil
 	}
 
 	searchFilter, err := selectFilter(cfg)

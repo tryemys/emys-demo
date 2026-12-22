@@ -1,8 +1,9 @@
-package main
+package client
 
 import (
 	"context"
 	"encoding/gob"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -180,7 +181,7 @@ func TestBuildServiceUsesConfiguredRankProfile(t *testing.T) {
 	}
 }
 
-func TestBuildServiceRebuildsLegacyPersistence(t *testing.T) {
+func TestBuildServiceRejectsLegacyPersistence(t *testing.T) {
 	dir := t.TempDir()
 	file, err := os.Create(filepath.Join(dir, "index.fidx"))
 	if err != nil {
@@ -233,14 +234,8 @@ func TestBuildServiceRebuildsLegacyPersistence(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc, loaded, err := buildService(log, cfg, fts.WordKeys, registry, textproc.DefaultEnglishPipeline())
-	if err != nil {
-		t.Fatalf("buildService() error = %v", err)
-	}
-	if loaded {
-		t.Fatal("buildService() loaded = true, want rebuild")
-	}
-	if svc == nil {
-		t.Fatal("buildService() service = nil")
+	if !errors.Is(err, fts.ErrPersistenceRebuildRequired) || loaded || svc != nil {
+		t.Fatalf("expected incompatible snapshot, got loaded=%v err=%v", loaded, err)
 	}
 }
 
@@ -311,28 +306,5 @@ func TestIndexDocumentUsesNamedFields(t *testing.T) {
 	}
 	if len(res.Results) != 1 || res.Results[0].ID != "doc-a" {
 		t.Fatalf("unexpected title field results: %+v", res.Results)
-	}
-}
-
-func TestPopulateDocumentsSkipsReindexWhenPersistenceLoaded(t *testing.T) {
-	documents := []models.Document{
-		{DocumentBase: models.DocumentBase{Abstract: "alpha"}, ID: "doc-1"},
-		{DocumentBase: models.DocumentBase{Abstract: "beta"}, ID: "doc-2"},
-	}
-	documentsByID := make(map[string]models.Document, len(documents))
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	interrupted := populateDocuments(context.Background(), context.Background(), log, nil, documents, documentsByID, true)
-	if interrupted {
-		t.Fatal("populateDocuments() interrupted = true, want false")
-	}
-	if len(documentsByID) != len(documents) {
-		t.Fatalf("documentsByID size = %d, want %d", len(documentsByID), len(documents))
-	}
-	if _, ok := documentsByID["doc-1"]; !ok {
-		t.Fatal("documentsByID missing doc-1")
-	}
-	if _, ok := documentsByID["doc-2"]; !ok {
-		t.Fatal("documentsByID missing doc-2")
 	}
 }

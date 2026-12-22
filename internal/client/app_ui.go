@@ -1,9 +1,10 @@
-package main
+package client
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -42,7 +43,6 @@ type serviceAdapter struct {
 	service         *pkgfts.Service
 	semanticService *semanticservice.Service
 	semanticSearch  semanticservice.SearchOptions
-	snapshotLoaded  bool
 	searchStats     *ftsstats.SearchStats
 }
 
@@ -288,4 +288,37 @@ func formatAppDuration(d time.Duration) string {
 		return fmt.Sprintf("%dus", d.Microseconds())
 	}
 	return fmt.Sprintf("%dms", d.Milliseconds())
+}
+
+func buildVersion() string {
+
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+
+	var rev string
+	var dirty bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev == "" {
+		return "dev"
+	}
+	if len(rev) > 7 {
+		rev = rev[:7]
+	}
+	v := "dev-" + rev
+	if dirty {
+		v += "+dirty"
+	}
+	return v
 }

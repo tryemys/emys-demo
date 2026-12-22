@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
 	"context"
@@ -7,17 +7,15 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/dariasmyr/fts-engine/demo/internal/config"
 	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
+	"github.com/dariasmyr/fts-engine/integrations/ollama"
 	"github.com/dariasmyr/fts-engine/v2/pkg/document"
 	"github.com/dariasmyr/fts-engine/v2/pkg/embedding"
-	"github.com/dariasmyr/fts-engine/v2/pkg/embedding/ollama"
 	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
 	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/service"
 	"github.com/dariasmyr/fts-engine/v2/pkg/vector"
@@ -36,7 +34,7 @@ type semanticRuntime struct {
 }
 
 func (s *semanticRuntime) resolveSaveError(ctx context.Context, err error) error {
-	if !errors.Is(err, index.ErrIndeterminate) {
+	if !errors.Is(err, index.ErrIndeterminate) && !errors.Is(err, index.ErrStaleGeneration) {
 		return err
 	}
 	s.service = nil
@@ -58,25 +56,30 @@ func generationID(stats service.Statistics) uint64 {
 	return stats.Storage.Generation.ID
 }
 
-func buildSemanticRuntime(ctx context.Context, log *slog.Logger, cfg config.SemanticConfig) (*semanticRuntime, error) {
-	if !cfg.Enabled {
-		return nil, nil
+func connect(ctx context.Context, cfg config.SemanticConfig) (embedding.Client, error) {
+	opts := ollama.Config{
+		BaseURL:  cfg.Ollama.BaseURL,
+		Model:    cfg.Ollama.Model,
+		Truncate: cfg.Ollama.Truncate,
 	}
-
-	client, err := ollama.New(ctx, ollama.Config{
-		BaseURL:        cfg.Ollama.BaseURL,
-		Model:          cfg.Ollama.Model,
-		Dimensions:     cfg.Ollama.Dimensions,
-		ContextTokens:  cfg.Ollama.ContextTokens,
-		DocumentPrefix: cfg.Ollama.DocumentPrefix,
-		QueryPrefix:    cfg.Ollama.QueryPrefix,
-		Truncate:       cfg.Ollama.Truncate,
-	})
+	if cfg.Ollama.Dimensions != nil {
+		opts.Dimensions = *cfg.Ollama.Dimensions
+	}
+	opts.DocumentPrefix, opts.QueryPrefix = cfg.Ollama.Prefixes()
+	client, err := ollama.New(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("connect to Ollama embedding model: %w", err)
 	}
 
-	return newSemanticRuntime(ctx, log, cfg, client)
+	return client, nil
+}
+
+func semanticOpenOptions(p config.SemanticPersistenceConfig) service.OpenOptions {
+	opts := service.OpenOptions{Path: p.Path, Limits: index.Limits{MaxFileBytes: p.MaxFileBytes, MaxLoadBytes: p.MaxLoadBytes}}
+	if p.Quantize {
+		opts.Representation = vector.Int8
+	}
+	return opts
 }
 
 func newSemanticRuntime(ctx context.Context, log *slog.Logger, cfg config.SemanticConfig, client embedding.Client) (*semanticRuntime, error) {
@@ -85,14 +88,8 @@ func newSemanticRuntime(ctx context.Context, log *slog.Logger, cfg config.Semant
 		client:         client,
 		workers:        cfg.Workers,
 		checkpointDocs: cfg.CheckpointDocuments,
-		openOptions: service.OpenOptions{
-			Path:   p.Path,
-			Limits: index.Limits{MaxFileBytes: p.MaxFileBytes, MaxLoadBytes: p.MaxLoadBytes},
-		},
-		compaction: cfg.Compaction,
-	}
-	if p.Quantize {
-		runtimeState.openOptions.Representation = vector.Int8
+		openOptions:    semanticOpenOptions(p),
+		compaction:     cfg.Compaction,
 	}
 	if p.Enabled && p.LoadOnStart {
 		if _, statErr := os.Lstat(filepath.Join(p.Path, "CURRENT")); statErr == nil {
@@ -117,6 +114,8 @@ func newSemanticRuntime(ctx context.Context, log *slog.Logger, cfg config.Semant
 	if err != nil {
 		return nil, fmt.Errorf("create semantic config: %w", err)
 	}
+	// Byte windows for the English Wikipedia demo. Open uses the stored splitter.
+	serviceConfig.Pipeline.Chunking = cfg.ChunkConfig()
 	serviceConfig.Index.Operational.Capacity.MaxLiveVectors = cfg.MaxLiveVectors
 	serviceConfig.Index.Build.MaxNeighbors = cfg.Build.MaxNeighbors
 	serviceConfig.Index.Representation = runtimeState.openOptions.Representation
@@ -148,10 +147,6 @@ func populateSemanticDocuments(
 		return nil
 	}
 
-	startedAt := time.Now()
-	var before runtime.MemStats
-	runtime.ReadMemStats(&before)
-
 	committedIDs, err := runtimeState.service.DocumentIDs(ctx)
 	if err != nil {
 		return fmt.Errorf("inspect committed semantic documents: %w", err)
@@ -162,20 +157,27 @@ func populateSemanticDocuments(
 	}
 	missing := make([]models.Document, 0, len(documents)-min(len(documents), len(existingIDs)))
 	for _, doc := range documents {
+		if strings.TrimSpace(doc.Title) == "" && strings.TrimSpace(doc.Abstract) == "" && strings.TrimSpace(doc.Extract) == "" {
+			continue
+		}
 		if _, exists := existingIDs[document.ID(doc.ID)]; !exists {
 			missing = append(missing, doc)
 		}
+		delete(existingIDs, document.ID(doc.ID))
+	}
+	if len(existingIDs) > 0 {
+		return errors.New("semantic index contains documents outside this corpus; use a new directory")
 	}
 	initial := runtimeState.service.Statistics()
-	if len(existingIDs) > 0 {
+	if len(committedIDs) > 0 {
 		log.Info("Resuming semantic indexing",
-			"committed_documents", len(existingIDs),
+			"committed_documents", len(committedIDs),
 			"remaining_documents", len(missing),
 			"generation", generationID(initial),
 		)
 	}
 	if len(missing) == 0 {
-		log.Info("Semantic index already covers the corpus", "documents", len(existingIDs))
+		log.Info("Semantic index already covers the corpus", "documents", len(committedIDs))
 		return nil
 	}
 
@@ -189,73 +191,33 @@ func populateSemanticDocuments(
 	}
 
 	var indexed atomic.Int64
-	var embeddingDuration, commitDuration, durableCommitDuration, pruneDuration time.Duration
 	for offset := 0; offset < len(missing); offset += checkpointSize {
 		end := min(offset+checkpointSize, len(missing))
-		embedStartedAt := time.Now()
 		if err := embedSemanticBatch(
-			ctx, log, runtimeState, missing[offset:end], int64(len(existingIDs)), &indexed, startedAt,
+			ctx, log, runtimeState, missing[offset:end], int64(len(committedIDs)), &indexed,
 		); err != nil {
 			return err
 		}
-		embeddingDuration += time.Since(embedStartedAt)
-
-		commitStartedAt := time.Now()
-		var checkpointCommitDuration, checkpointDurableDuration, checkpointPruneDuration time.Duration
 		if err := runtimeState.service.Commit(ctx); err != nil {
 			return fmt.Errorf("commit semantic checkpoint: %w", runtimeState.resolveSaveError(ctx, err))
 		}
 		if durable {
-			checkpointDurableDuration = time.Since(commitStartedAt)
-			durableCommitDuration += checkpointDurableDuration
-			pruneStartedAt := time.Now()
 			if _, pruneErr := index.Prune(ctx, runtimeState.openOptions.Path, index.PruneOptions{
 				RetainGenerations: max(2, runtimeState.compaction.RetainGenerations),
 				Limits:            runtimeState.openOptions.Limits,
 			}); pruneErr != nil {
 				log.Warn("Could not prune old semantic generations", "error", pruneErr)
 			}
-			checkpointPruneDuration = time.Since(pruneStartedAt)
-			pruneDuration += checkpointPruneDuration
-		} else {
-			checkpointCommitDuration = time.Since(commitStartedAt)
-			commitDuration += checkpointCommitDuration
 		}
 
 		stats := runtimeState.service.Statistics()
 		log.Info("Semantic checkpoint committed",
 			"documents", stats.Documents,
 			"live_vectors", stats.LiveVectors,
-			"hnsw_duration", checkpointCommitDuration,
-			"durable_commit_and_save_duration", checkpointDurableDuration,
-			"prune_duration", checkpointPruneDuration,
 			"generation", generationID(stats),
 		)
 	}
 
-	stats := runtimeState.service.Statistics()
-	var persistedBytes int64
-	if durable {
-		persistedBytes, err = directorySize(runtimeState.openOptions.Path)
-		if err != nil {
-			return fmt.Errorf("measure semantic persistence: %w", err)
-		}
-	}
-	var after runtime.MemStats
-	runtime.ReadMemStats(&after)
-	log.Info("Semantic indexing summary",
-		"documents", stats.Documents,
-		"vectors", stats.LiveVectors,
-		"embedded_this_run", indexed.Load(),
-		"embedding_duration", embeddingDuration,
-		"hnsw_duration", commitDuration,
-		"durable_commit_and_save_duration", durableCommitDuration,
-		"prune_duration", pruneDuration,
-		"total_duration", time.Since(startedAt),
-		"heap_alloc_bytes", after.HeapAlloc,
-		"allocated_bytes", after.TotalAlloc-before.TotalAlloc,
-		"persisted_bytes", persistedBytes,
-	)
 	return nil
 }
 
@@ -266,7 +228,6 @@ func embedSemanticBatch(
 	documents []models.Document,
 	previouslyCommitted int64,
 	indexed *atomic.Int64,
-	startedAt time.Time,
 ) error {
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -291,7 +252,6 @@ func embedSemanticBatch(
 					log.Info("Semantic embedding progress",
 						"documents", previouslyCommitted+count,
 						"embedded_this_run", count,
-						"elapsed", time.Since(startedAt),
 					)
 				}
 			}
@@ -330,22 +290,4 @@ func addSemanticDocument(ctx context.Context, semanticService *service.Service, 
 			"content": {Text: strings.Join(parts, "\n")},
 		},
 	})
-}
-
-func directorySize(root string) (int64, error) {
-	var size int64
-	err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.Type().IsRegular() {
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			size += info.Size()
-		}
-		return nil
-	})
-	return size, err
 }

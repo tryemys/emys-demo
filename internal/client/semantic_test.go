@@ -1,10 +1,13 @@
-package main
+package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,6 +18,85 @@ import (
 	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
 	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/service"
 )
+
+func TestOllamaModelDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, yaml, document, query string
+	}{
+		{"Nomic", "nomic-embed-text:latest", "", "search_document: river", "search_query: hotel"},
+		{"BGE", "bge-m3:latest", "", "river", "hotel"},
+		{"empty document", "nomic-embed-text:latest", `document_prefix: ""`, "river", "search_query: hotel"},
+		{"empty query", "nomic-embed-text:latest", `query_prefix: ""`, "search_document: river", "hotel"},
+		{"both empty", "nomic-embed-text:latest", "document_prefix: \"\"\n    query_prefix: \"\"", "river", "hotel"},
+		{"custom", "bge-m3:latest", "dimensions: 2\n    document_prefix: 'd: '\n    query_prefix: 'q: '", "d: river", "q: hotel"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inputs := make(chan string, 2)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/tags":
+					io.WriteString(w, `{"models":[{"name":"`+tc.model+`","digest":"v1"}]}`)
+				case "/api/show":
+					io.WriteString(w, `{"model_info":{"general.architecture":"test","test.embedding_length":2,"test.context_length":512}}`)
+				case "/api/embed":
+					var req struct {
+						Input      []string
+						Truncate   bool
+						Dimensions int
+					}
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Input) != 1 || req.Truncate || req.Dimensions != 2 {
+						t.Errorf("unexpected request: %+v, %v", req, err)
+						http.Error(w, "bad request", http.StatusBadRequest)
+						return
+					}
+					select {
+					case inputs <- req.Input[0]:
+					default:
+						t.Error("unexpected extra Embed")
+					}
+					io.WriteString(w, `{"embeddings":[[1,0]]}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			data := "semantic:\n  enabled: true\n  persistence:\n    enabled: false\n  ollama:\n    base_url: " + server.URL + "\n    model: " + tc.model + "\n    " + tc.yaml
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, _, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			provider, err := connect(ctx, cfg.Semantic)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := newSemanticRuntime(ctx, slog.Default(), cfg.Semantic, provider)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := models.Document{ID: "1", DocumentBase: models.DocumentBase{Title: "river"}}
+			if err := addSemanticDocument(ctx, state.service, doc); err != nil {
+				t.Fatal(err)
+			}
+			if err := state.service.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := state.service.Search(ctx, "hotel", service.SearchOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if len(inputs) != 2 {
+				t.Fatalf("got %d inputs, want 2", len(inputs))
+			}
+			if d, q := <-inputs, <-inputs; d != tc.document || q != tc.query {
+				t.Fatalf("document=%q query=%q, want %q and %q", d, q, tc.document, tc.query)
+			}
+		})
+	}
+}
 
 func TestServiceAdapterSearchSemantic(t *testing.T) {
 	t.Parallel()
@@ -166,8 +248,8 @@ func TestPopulateSemanticDocumentsCheckpointsAndResumes(t *testing.T) {
 		t.Fatalf("stale checkpoint: %v", err)
 	}
 	ids, err := runtimeState.service.DocumentIDs(t.Context())
-	if got := runtimeState.service.Statistics().Storage.Generation; err != nil || len(ids) != 3 || got != checkpoint {
-		t.Fatalf("failed checkpoint published: ids=%v generation=%d err=%v", ids, got.ID, err)
+	if got := runtimeState.service.Statistics().Storage.Generation; err != nil || len(ids) != 4 || got != resumed.service.Statistics().Storage.Generation {
+		t.Fatalf("stale writer did not reopen CURRENT: ids=%v generation=%d err=%v", ids, got.ID, err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "CURRENT"), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
