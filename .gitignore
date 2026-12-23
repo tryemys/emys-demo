@@ -1,8 +1,12 @@
 .idea
 .DS_Store
-config/config_local.yaml
-build/
-!cmd/build/
-data/
+/config/config_local.yaml
+/build
+/search
+/bin/
+/data/
 /models/
-/fts
+/go.work
+/go.work.sum
+*.test
+/coverage.out

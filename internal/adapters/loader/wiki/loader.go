@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
+	"github.com/tryemys/emys-demo/internal/domain/models"
 )
 
 type Loader struct {
@@ -51,7 +51,7 @@ func (l *Loader) LoadDocuments(ctx context.Context) (documents []models.Document
 		if err != nil {
 			return nil, err
 		}
-		defer gz.Close()
+		defer func() { _ = gz.Close() }()
 		source = gz
 	}
 
@@ -92,6 +92,6 @@ func initialCapacity(maxDocuments int) int {
 
 func (l *Loader) generateID(document models.Document) string {
 	hasher := md5.New()
-	io.WriteString(hasher, document.Title+"|"+document.URL+"|"+document.Abstract)
+	_, _ = io.WriteString(hasher, document.Title+"|"+document.URL+"|"+document.Abstract)
 	return hex.EncodeToString(hasher.Sum(nil))
 }

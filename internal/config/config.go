@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dariasmyr/fts-engine/v2/pkg/chunk"
-	"github.com/dariasmyr/fts-engine/v2/pkg/vector/hnsw"
+	"github.com/tryemys/emys/v2/pkg/chunk"
+	"github.com/tryemys/emys/v2/pkg/vector/hnsw"
 	"gopkg.in/yaml.v3"
 )
 
@@ -165,6 +165,9 @@ type PipelineConfig struct {
 func Load(configPath string) (*Config, string, error) {
 	cfg := defaultConfig()
 	if configPath == "" {
+		configPath = os.Getenv("EMYS_DEMO_CONFIG")
+	}
+	if configPath == "" {
 		configPath = os.Getenv("CONFIG_PATH")
 	}
 	explicit := configPath != ""
@@ -178,7 +181,7 @@ func Load(configPath string) (*Config, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("open config: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	cfg.DocumentsPath, cfg.FTS.Persistence.Path, cfg.Semantic.Persistence.Path = "", "", ""
 	decoder := yaml.NewDecoder(f)
 	decoder.KnownFields(true)
@@ -205,8 +208,8 @@ func Load(configPath string) (*Config, string, error) {
 func defaultConfig() Config {
 	return Config{
 		Env:           "local",
-		DumpPath:      "./data/enwiki-latest-abstract1.xml.gz",
-		DocumentsPath: "./data/documents.jsonl",
+		DumpPath:      "./testdata/cities.xml",
+		DocumentsPath: "./data/cities/documents.jsonl",
 		FTS: FTSConfig{
 			Index:  "slicedradix",
 			KeyGen: "word",
@@ -216,7 +219,7 @@ func defaultConfig() Config {
 				Enabled:        true,
 				Format:         "snapshot",
 				Access:         "file",
-				Path:           "./data/fts/local",
+				Path:           "./data/cities/fts",
 				LoadOnStart:    false,
 				SaveOnBuild:    true,
 				BufferSize:     1048576,
@@ -266,7 +269,7 @@ func defaultConfig() Config {
 			},
 			Persistence: SemanticPersistenceConfig{
 				Enabled:      true,
-				Path:         "./data/semantic/local",
+				Path:         "./data/cities/semantic",
 				LoadOnStart:  true,
 				SaveOnBuild:  true,
 				MaxFileBytes: 1 << 30,

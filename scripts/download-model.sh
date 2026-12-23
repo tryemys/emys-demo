@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-dir="$(dirname "$0")/../models"
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+dir="$root/models"
 file="$dir/bge-m3.gguf"
 url=https://huggingface.co/gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-FP16.gguf
 sha=daec91ffb5dd0c27411bd71f29932917c49cf529a641d0168496c3a501e3062c

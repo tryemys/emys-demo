@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
+	"github.com/tryemys/emys/v2/pkg/semantic/index"
 )
 
 type semanticCompactionReport struct {

@@ -8,12 +8,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
-	pkgfts "github.com/dariasmyr/fts-engine/v2/pkg/fts"
-	ftspersist "github.com/dariasmyr/fts-engine/v2/pkg/fts/persistence"
+	"github.com/tryemys/emys-demo/internal/config"
+	"github.com/tryemys/emys/v2/pkg/fts"
+	"github.com/tryemys/emys/v2/pkg/fts/persistence"
 )
 
-func tryLoadPersistence(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyGenerator, registry *pkgfts.SnapshotRegistry, serviceOpts []*pkgfts.Option) (*pkgfts.Service, bool, error) {
+func tryLoadPersistence(log *slog.Logger, cfg *config.Config, keyGen fts.KeyGenerator, registry *fts.SnapshotRegistry, serviceOpts []*fts.Option) (*fts.Service, bool, error) {
 	if cfg == nil || cfg.FTS.Persistence.Path == "" {
 		return nil, false, nil
 	}
@@ -34,9 +34,9 @@ func tryLoadPersistence(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyG
 				return nil, false, fmt.Errorf("check persistence filter path: %w", err)
 			}
 		}
-		loaded, err := ftspersist.LoadSnapshot(ftspersist.SnapshotPaths{IndexPath: indexPath, FilterPath: filterPath}, keyGen, ftspersist.SnapshotLoadOptions{
+		loaded, err := persistence.LoadSnapshot(persistence.SnapshotPaths{IndexPath: indexPath, FilterPath: filterPath}, keyGen, persistence.SnapshotLoadOptions{
 			Registry: registry,
-			IndexFactory: func(string) (pkgfts.MutableIndex, error) {
+			IndexFactory: func(string) (fts.MutableIndex, error) {
 				return selectIndex(cfg.FTS.Index)
 			},
 		}, serviceOpts...)
@@ -63,10 +63,10 @@ func tryLoadPersistence(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyG
 		log.Info("Loaded snapshot persistence", "index_path", indexPath, "filter_path", filterPath)
 		return loaded.Service, true, nil
 	case "segment":
-		loaded, err := ftspersist.LoadSegment(
-			ftspersist.SegmentPaths{Dir: cfg.FTS.Persistence.Path},
+		loaded, err := persistence.LoadSegment(
+			persistence.SegmentPaths{Dir: cfg.FTS.Persistence.Path},
 			keyGen,
-			ftspersist.SegmentLoadOptions{Access: persistenceAccessMode(cfg), Registry: registry},
+			persistence.SegmentLoadOptions{Access: persistenceAccessMode(cfg), Registry: registry},
 			serviceOpts...,
 		)
 		if err != nil {
@@ -89,7 +89,7 @@ func tryLoadPersistence(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyG
 	}
 }
 
-func savePersistenceIfEnabled(ctx context.Context, log *slog.Logger, cfg *config.Config, svc *pkgfts.Service, registry *pkgfts.SnapshotRegistry) error {
+func savePersistenceIfEnabled(ctx context.Context, log *slog.Logger, cfg *config.Config, svc *fts.Service, registry *fts.SnapshotRegistry) error {
 	if cfg == nil || svc == nil {
 		return nil
 	}
@@ -102,7 +102,7 @@ func savePersistenceIfEnabled(ctx context.Context, log *slog.Logger, cfg *config
 	if filterName == "none" {
 		filterName = ""
 	}
-	opts := ftspersist.SaveOptions{
+	opts := persistence.SaveOptions{
 		BufferSize:     cfg.FTS.Persistence.BufferSize,
 		FlushThreshold: cfg.FTS.Persistence.FlushThreshold,
 		SyncFile:       cfg.FTS.Persistence.SyncFile,
@@ -113,13 +113,13 @@ func savePersistenceIfEnabled(ctx context.Context, log *slog.Logger, cfg *config
 	case "snapshot":
 		indexPath := persistenceSnapshotIndexPath(cfg)
 		filterPath := persistenceSnapshotFilterPath(cfg)
-		if err := ftspersist.SaveSnapshot(ftspersist.SnapshotPaths{IndexPath: indexPath, FilterPath: filterPath}, svc, cfg.FTS.Index, filterName, opts); err != nil {
+		if err := persistence.SaveSnapshot(persistence.SnapshotPaths{IndexPath: indexPath, FilterPath: filterPath}, svc, cfg.FTS.Index, filterName, opts); err != nil {
 			return err
 		}
 		log.Info("FTS snapshot persisted", "index_path", indexPath, "filter_path", filterPath)
 		return nil
 	case "segment":
-		if err := ftspersist.SaveSegment(ctx, ftspersist.SegmentPaths{Dir: cfg.FTS.Persistence.Path}, svc, filterName, opts); err != nil {
+		if err := persistence.SaveSegment(ctx, persistence.SegmentPaths{Dir: cfg.FTS.Persistence.Path}, svc, filterName, opts); err != nil {
 			return err
 		}
 		log.Info("FTS segment persisted", "dir_path", cfg.FTS.Persistence.Path)
@@ -143,14 +143,14 @@ func persistenceSnapshotFilterPath(cfg *config.Config) string {
 	return filepath.Join(cfg.FTS.Persistence.Path, "filter.fidx")
 }
 
-func persistenceAccessMode(cfg *config.Config) ftspersist.AccessMode {
+func persistenceAccessMode(cfg *config.Config) persistence.AccessMode {
 	if cfg == nil {
-		return ftspersist.AccessFile
+		return persistence.AccessFile
 	}
 	switch cfg.FTS.Persistence.Access {
 	case "mmap":
-		return ftspersist.AccessMmap
+		return persistence.AccessMmap
 	default:
-		return ftspersist.AccessFile
+		return persistence.AccessFile
 	}
 }

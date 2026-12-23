@@ -6,13 +6,13 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-var ftsBanner = []string{
-	`███████╗████████╗███████╗`,
-	`██╔════╝╚══██╔══╝██╔════╝`,
-	`█████╗     ██║   ███████╗`,
-	`██╔══╝     ██║   ╚════██║`,
-	`██║        ██║   ███████║`,
-	`╚═╝        ╚═╝   ╚══════╝`,
+var emysBanner = []string{
+	`███████╗███╗   ███╗██╗   ██╗███████╗`,
+	`██╔════╝████╗ ████║╚██╗ ██╔╝██╔════╝`,
+	`█████╗  ██╔████╔██║ ╚████╔╝ ███████╗`,
+	`██╔══╝  ██║╚██╔╝██║  ╚██╔╝  ╚════██║`,
+	`███████╗██║ ╚═╝ ██║   ██║   ███████║`,
+	`╚══════╝╚═╝     ╚═╝   ╚═╝   ╚══════╝`,
 }
 
 func gradientLines(lines []string, from, to string) string {
@@ -24,15 +24,15 @@ func gradientLines(lines []string, from, to string) string {
 }
 
 func splash(width int, mood string) string {
-	banner := gradientLines(ftsBanner, gradFrom, gradTo)
+	banner := gradientLines(emysBanner, gradFrom, gradTo)
 	face := mascot(mood)
 
 	tagline := lipgloss.NewStyle().
 		Foreground(colMint).
 		Bold(true).
-		Render("Fast · Turtle · Search")
+		Render("Emys Demo")
 
-	subtitle := subtitleStyle.Render("a tiny full-text engine with a big heart")
+	subtitle := subtitleStyle.Render("Ctrl+T to switch search modes")
 
 	hints := lipgloss.NewStyle().Foreground(colMuted).Render(
 		"type a query above  ·  press " +

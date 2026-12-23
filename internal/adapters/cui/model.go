@@ -11,9 +11,9 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/bubbletea"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
+	"github.com/tryemys/emys-demo/internal/domain/models"
 )
 
 type focusArea int
@@ -76,15 +76,14 @@ type model struct {
 	now        time.Time
 	docCount   int
 
-	lastQuery       string
-	lastResults     []models.ResultData
-	diagnostics     *models.SearchDiagnostics
-	totalResults    int
-	lastElapsed     time.Duration
-	lastError       error
-	resultContent   string
-	statusMessage   string
-	searchInputHint string
+	lastQuery     string
+	lastResults   []models.ResultData
+	diagnostics   *models.SearchDiagnostics
+	totalResults  int
+	lastElapsed   time.Duration
+	lastError     error
+	resultContent string
+	statusMessage string
 }
 
 func newModel(ctx context.Context, engine SearchEngine, documents map[string]models.Document, maxResults int, mode searchMode, info Info) model {
@@ -300,11 +299,12 @@ func (m model) runSearch(query string) tea.Cmd {
 			searchResult *models.SearchResult
 			err          error
 		)
-		if mode == searchModeSyntax {
+		switch mode {
+		case searchModeSyntax:
 			searchResult, err = engine.SearchText(ctx, query, maxResults)
-		} else if mode == searchModeSemantic {
+		case searchModeSemantic:
 			searchResult, err = engine.SearchSemantic(ctx, query, maxResults)
-		} else {
+		default:
 			searchResult, err = engine.SearchTerm(ctx, query, maxResults)
 		}
 

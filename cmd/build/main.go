@@ -9,12 +9,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/client"
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
+	"github.com/tryemys/emys-demo/internal/client"
+	"github.com/tryemys/emys-demo/internal/config"
 )
 
 func main() {
-	path := flag.String("config", "", "demo YAML configuration")
+	path := flag.String("config", "", "Emys Demo YAML configuration (overrides EMYS_DEMO_CONFIG)")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()

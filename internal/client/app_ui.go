@@ -8,24 +8,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dariasmyr/fts-engine/v2/pkg/document"
+	"github.com/tryemys/emys/v2/pkg/document"
+	"github.com/tryemys/emys/v2/pkg/fts"
+	"github.com/tryemys/emys/v2/pkg/ftsstats"
+	"github.com/tryemys/emys/v2/pkg/semantic/service"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/adapters/cui"
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
-	pkgfts "github.com/dariasmyr/fts-engine/v2/pkg/fts"
-	"github.com/dariasmyr/fts-engine/v2/pkg/ftsstats"
-
-	semanticservice "github.com/dariasmyr/fts-engine/v2/pkg/semantic/service"
+	"github.com/tryemys/emys-demo/internal/adapters/cui"
+	"github.com/tryemys/emys-demo/internal/domain/models"
 )
 
 func runCUI(ctx context.Context, log *slog.Logger, cfgIndex string, cfgScorer string, cfgProfile string, cfgFilter string, engine *serviceAdapter, documentsByID map[string]models.Document) error {
 	appCUI := cui.New(ctx, log, engine, documentsByID, 10, cui.Info{
-		Engine:         "pkg/fts",
+		Engine:         "Emys FTS",
 		Index:          cfgIndex,
 		Scorer:         cfgScorer,
 		Profile:        cfgProfile,
 		Filter:         cfgFilter,
-		SemanticEngine: "pkg/semantic/index",
+		SemanticEngine: "Emys Semantic",
 		SemanticIndex:  "hnsw",
 		Version:        buildVersion(),
 	})
@@ -40,9 +39,9 @@ func runCUI(ctx context.Context, log *slog.Logger, cfgIndex string, cfgScorer st
 }
 
 type serviceAdapter struct {
-	service         *pkgfts.Service
-	semanticService *semanticservice.Service
-	semanticSearch  semanticservice.SearchOptions
+	service         *fts.Service
+	semanticService *service.Service
+	semanticSearch  service.SearchOptions
 	searchStats     *ftsstats.SearchStats
 }
 
@@ -62,7 +61,7 @@ func (s *serviceAdapter) HighlightPlainText(query string, text string) string {
 		return text
 	}
 
-	fragments := s.service.HighlightPlainText(query, text, pkgfts.Highlighter{
+	fragments := s.service.HighlightPlainText(query, text, fts.Highlighter{
 		PreTag:       "\033[31m",
 		PostTag:      "\033[0m",
 		MaxFragments: 3,
@@ -85,7 +84,7 @@ func (s *serviceAdapter) HighlightQueryString(query string, text string) string 
 		return text
 	}
 
-	fragments := s.service.Highlight(query, text, pkgfts.Highlighter{
+	fragments := s.service.Highlight(query, text, fts.Highlighter{
 		PreTag:       "\033[31m",
 		PostTag:      "\033[0m",
 		MaxFragments: 3,
@@ -104,8 +103,8 @@ func (s *serviceAdapter) HighlightQueryString(query string, text string) string 
 }
 
 func (s *serviceAdapter) SearchTerm(ctx context.Context, query string, maxResults int) (*models.SearchResult, error) {
-	ctx = pkgfts.WithDiagnostics(ctx)
-	result, err := s.service.SearchQuery(ctx, pkgfts.TermQuery{Term: query}, pkgfts.SearchOptions{MaxResults: maxResults})
+	ctx = fts.WithDiagnostics(ctx)
+	result, err := s.service.SearchQuery(ctx, fts.TermQuery{Term: query}, fts.SearchOptions{MaxResults: maxResults})
 	if s.searchStats != nil {
 		s.searchStats.ObserveResult(query, result, err)
 	}
@@ -121,8 +120,8 @@ func (s *serviceAdapter) SearchTerm(ctx context.Context, query string, maxResult
 }
 
 func (s *serviceAdapter) SearchText(ctx context.Context, query string, maxResults int) (*models.SearchResult, error) {
-	ctx = pkgfts.WithDiagnostics(ctx)
-	result, err := s.service.SearchText(ctx, query, pkgfts.SearchOptions{MaxResults: maxResults})
+	ctx = fts.WithDiagnostics(ctx)
+	result, err := s.service.SearchText(ctx, query, fts.SearchOptions{MaxResults: maxResults})
 	if s.searchStats != nil {
 		s.searchStats.ObserveResult(query, result, err)
 	}
@@ -172,7 +171,7 @@ func (s *serviceAdapter) SearchSemantic(ctx context.Context, query string, maxRe
 	}, nil
 }
 
-func (s *serviceAdapter) projectResults(ctx context.Context, query string, result *pkgfts.SearchResult, explain bool) []models.ResultData {
+func (s *serviceAdapter) projectResults(ctx context.Context, query string, result *fts.SearchResult, explain bool) []models.ResultData {
 	if result == nil {
 		return nil
 	}
@@ -244,7 +243,7 @@ func logSearchStats(log *slog.Logger, snapshot ftsstats.Snapshot) {
 	}
 }
 
-func formatDiagnosticsTimings(diag *pkgfts.QueryDiagnostics) map[string]string {
+func formatDiagnosticsTimings(diag *fts.QueryDiagnostics) map[string]string {
 	if diag == nil {
 		return map[string]string{}
 	}
@@ -261,7 +260,7 @@ func formatDiagnosticsTimings(diag *pkgfts.QueryDiagnostics) map[string]string {
 	return out
 }
 
-func projectDiagnostics(diag *pkgfts.QueryDiagnostics) *models.SearchDiagnostics {
+func projectDiagnostics(diag *fts.QueryDiagnostics) *models.SearchDiagnostics {
 	if diag == nil {
 		return nil
 	}

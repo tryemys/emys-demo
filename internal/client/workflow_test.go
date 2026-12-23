@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
-	"github.com/dariasmyr/fts-engine/demo/internal/corpus"
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
+	"github.com/tryemys/emys-demo/internal/config"
+	"github.com/tryemys/emys-demo/internal/corpus"
+	"github.com/tryemys/emys/v2/pkg/semantic/index"
 )
 
 func writeDump(t *testing.T, path string, titles ...string) {
@@ -27,11 +27,11 @@ func writeDump(t *testing.T, path string, titles ...string) {
 		t.Fatal(err)
 	}
 	w := gzip.NewWriter(f)
-	fmt.Fprint(w, "<feed>")
+	_, _ = fmt.Fprint(w, "<feed>")
 	for _, title := range titles {
-		fmt.Fprintf(w, "<doc><title>%s</title><url>https://example.org/%s</url><abstract>Visit %s city.</abstract></doc>", title, title, title)
+		_, _ = fmt.Fprintf(w, "<doc><title>%s</title><url>https://example.org/%s</url><abstract>Visit %s city.</abstract></doc>", title, title, title)
 	}
-	fmt.Fprint(w, "<doc><title></title></doc></feed>")
+	_, _ = fmt.Fprint(w, "<doc><title></title></doc></feed>")
 	if err := errors.Join(w.Close(), f.Close()); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestResumeAndReopen(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/models":
-			fmt.Fprintf(w, `{"data":[{"id":"encoder-%064x","meta":{"n_embd":2,"n_ctx":512}}]}`, revision.Load())
+			_, _ = fmt.Fprintf(w, `{"data":[{"id":"encoder-%064x","meta":{"n_embd":2,"n_ctx":512}}]}`, revision.Load())
 		case "/v1/embeddings":
 			var body struct {
 				Input []string
@@ -126,20 +126,22 @@ func TestResumeAndReopen(t *testing.T) {
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) == 0 {
 				t.Errorf("bad embed: %+v %v", body, err)
-				http.Error(w, "bad input", 400)
+				http.Error(w, "bad input", http.StatusBadRequest)
 				return
 			}
 			if body.Input[0] == "city" {
 				queries.Add(1)
 			} else if documents.Add(int32(len(body.Input))) == 3 {
-				http.Error(w, "interrupted", 503)
+				http.Error(w, "interrupted", http.StatusServiceUnavailable)
 				return
 			}
 			rows := make([]map[string]any, len(body.Input))
 			for i := range rows {
 				rows[i] = map[string]any{"index": i, "embedding": []float32{1, 0}}
 			}
-			json.NewEncoder(w).Encode(map[string]any{"model": body.Model, "data": rows})
+			if err := json.NewEncoder(w).Encode(map[string]any{"model": body.Model, "data": rows}); err != nil {
+				t.Error(err)
+			}
 		default:
 			http.NotFound(w, r)
 		}

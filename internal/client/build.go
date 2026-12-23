@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/adapters/loader/wiki"
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
-	"github.com/dariasmyr/fts-engine/demo/internal/corpus"
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
+	"github.com/tryemys/emys-demo/internal/adapters/loader/wiki"
+	"github.com/tryemys/emys-demo/internal/config"
+	"github.com/tryemys/emys-demo/internal/corpus"
+	"github.com/tryemys/emys-demo/internal/domain/models"
+	"github.com/tryemys/emys/v2/pkg/semantic/index"
 )
 
 func validatePaths(cfg *config.Config) error {
@@ -106,7 +106,7 @@ func Build(ctx context.Context, log *slog.Logger, cfg *config.Config) error {
 			return err
 		}
 		if err == nil {
-			return errors.New("existing lexical files without preparation metadata; choose a fresh data_dir or see demo/README.md for migration")
+			return errors.New("existing lexical files without preparation metadata; choose a fresh data_dir and rebuild (see README.md)")
 		}
 		state = corpus.State{Version: 1, Documents: digest}
 		state.Settings, err = lexicalSettings(cfg.FTS)
@@ -185,7 +185,11 @@ func prepareLexical(ctx context.Context, log *slog.Logger, cfg config.Config, do
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer func() {
+		if err := os.RemoveAll(stage); err != nil {
+			log.Warn("Could not remove temporary index", "path", stage, "error", err)
+		}
+	}()
 	cfg.FTS.Persistence.Path = stage
 	svc, registry, err := lexical(log, cfg, false)
 	if err != nil {

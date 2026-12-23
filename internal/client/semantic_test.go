@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
-	"github.com/dariasmyr/fts-engine/v2/pkg/embedding"
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/service"
+	"github.com/tryemys/emys-demo/internal/config"
+	"github.com/tryemys/emys-demo/internal/domain/models"
+	"github.com/tryemys/emys/v2/pkg/embedding"
+	"github.com/tryemys/emys/v2/pkg/semantic/index"
+	"github.com/tryemys/emys/v2/pkg/semantic/service"
 )
 
 func TestLlamaPrefixes(t *testing.T) {
@@ -33,7 +33,7 @@ func TestLlamaPrefixes(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/models":
-					io.WriteString(w, `{"data":[{"id":"encoder","meta":{"n_embd":2,"n_ctx":512}}]}`)
+					_, _ = io.WriteString(w, `{"data":[{"id":"encoder","meta":{"n_embd":2,"n_ctx":512}}]}`)
 				case "/v1/embeddings":
 					var req struct {
 						Input []string
@@ -49,7 +49,7 @@ func TestLlamaPrefixes(t *testing.T) {
 					default:
 						t.Error("unexpected extra Embed")
 					}
-					io.WriteString(w, `{"model":"encoder","data":[{"index":0,"embedding":[1,0]}]}`)
+					_, _ = io.WriteString(w, `{"model":"encoder","data":[{"index":0,"embedding":[1,0]}]}`)
 				default:
 					http.NotFound(w, r)
 				}

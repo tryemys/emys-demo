@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
-	"github.com/dariasmyr/fts-engine/v2/pkg/document"
-	pkgfts "github.com/dariasmyr/fts-engine/v2/pkg/fts"
+	"github.com/tryemys/emys-demo/internal/domain/models"
+	"github.com/tryemys/emys/v2/pkg/document"
+	"github.com/tryemys/emys/v2/pkg/fts"
 )
 
-func indexDocument(ctx context.Context, service *pkgfts.Service, doc models.Document) error {
+func indexDocument(ctx context.Context, service *fts.Service, doc models.Document) error {
 	if service == nil {
 		return fmt.Errorf("nil service")
 	}

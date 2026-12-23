@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
+	"github.com/tryemys/emys-demo/internal/domain/models"
 )
 
 type testEngine struct {

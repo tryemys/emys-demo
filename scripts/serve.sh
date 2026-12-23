@@ -8,9 +8,9 @@ command -v "$server" >/dev/null 2>&1 || fail "Install llama-server (macOS: brew 
 [ "$#" -le 1 ] || fail "Usage: $0 [model.gguf]"
 
 model=${MODEL:-bge-m3}
-scripts=$(dirname "$0")
-gguf=${1:-${GGUF:-"$scripts/../models/bge-m3.gguf"}}
-[ -f "$gguf" ] && [ -r "$gguf" ] || fail "Cannot read $gguf. Run $scripts/download-model.sh or pass a GGUF path to $0."
+root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+gguf=${1:-${GGUF:-"$root/models/bge-m3.gguf"}}
+[ -f "$gguf" ] && [ -r "$gguf" ] || fail "Cannot read $gguf. Run $root/scripts/download-model.sh or pass a GGUF path to $0."
 
 if command -v shasum >/dev/null; then
     hash=$(shasum -a 256 < "$gguf")

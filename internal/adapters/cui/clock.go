@@ -3,7 +3,7 @@ package cui
 import (
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/bubbletea"
 )
 
 type tickMsg time.Time
