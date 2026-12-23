@@ -12,8 +12,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/index"
+	"github.com/tryemys/emys-demo/internal/domain/models"
+	"github.com/tryemys/emys/v2/pkg/semantic/index"
 )
 
 // State is published last with Ready=true. A pending state binds checkpoints
@@ -51,7 +51,7 @@ func publish(path string, write func(io.Writer) error) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	w := bufio.NewWriter(f)
 	err = write(w)
 	if err == nil {
@@ -99,7 +99,7 @@ func Load(ctx context.Context, path, digest string) (map[string]models.Document,
 	if err != nil {
 		return nil, fmt.Errorf("open display data (run build): %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	dec := json.NewDecoder(io.TeeReader(f, h))
 	docs := make(map[string]models.Document)
@@ -149,19 +149,19 @@ func LexicalStamp(ctx context.Context, root string, legacy bool) (string, error)
 			if err != nil {
 				return err
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			file := sha256.New()
 			if _, err := io.Copy(file, f); err != nil {
 				return err
 			}
-			fmt.Fprintf(h, "%q:%x\n", name, file.Sum(nil))
+			_, _ = fmt.Fprintf(h, "%q:%x\n", name, file.Sum(nil))
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(h, "%q:%d:%d\n", name, info.Size(), info.ModTime().UnixNano())
+		_, _ = fmt.Fprintf(h, "%q:%d:%d\n", name, info.Size(), info.ModTime().UnixNano())
 		return nil
 	})
 	stamp := fmt.Sprintf("%x", h.Sum(nil))

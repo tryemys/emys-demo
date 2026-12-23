@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
+	"github.com/tryemys/emys-demo/internal/domain/models"
 )
 
 const (
@@ -40,7 +40,7 @@ func (m *model) layout() {
 	}
 	m.resultsView.Width = max(resultWidth-4, 20)
 
-	resultHeight := max(m.height-11, 5)
+	var resultHeight int
 	switch {
 	case m.width >= tripleLayoutW:
 		resultHeight = max(m.height-11, 5)
@@ -146,17 +146,18 @@ func (m model) renderHelpKeys(width int) string {
 
 func (m model) renderModeOverview(width int) string {
 	rows := []string{sectionTitle.Render("Modes")}
-	if m.mode == searchModeSyntax {
+	switch m.mode {
+	case searchModeSyntax:
 		rows = append(rows,
 			kv("active", "syntax"),
 			mutedStyle.Width(width).Render("Syntax mode parses operators, fields, phrases, prefix queries, and grouped boolean expressions."),
 		)
-	} else if m.mode == searchModePlain {
+	case searchModePlain:
 		rows = append(rows,
 			kv("active", "plain"),
 			mutedStyle.Width(width).Render("Plain mode treats the input as regular text and does not parse query operators. Good for quick bag-of-words search."),
 		)
-	} else {
+	default:
 		rows = append(rows,
 			kv("active", "semantic"),
 			mutedStyle.Width(width).Render("Semantic mode embeds the query and retrieves conceptually similar documents from the HNSW index."),
@@ -174,16 +175,16 @@ func (m model) renderSyntaxHelp(width int) string {
 	if m.mode == searchModeSemantic {
 		return strings.Join([]string{
 			sectionTitle.Render("Semantic Mode Tips"),
-			kv("example", "a hotel on a French river"),
-			kv("example", "early programmable machines"),
+			kv("example", "swim in hot springs in winter"),
+			kv("example", "a city built on islands"),
 			mutedStyle.Width(width).Render("Use natural language; query operators and lexical highlighting are disabled in semantic mode."),
 		}, "\n")
 	}
 	if m.mode != searchModeSyntax {
 		return strings.Join([]string{
 			sectionTitle.Render("Plain Mode Tips"),
-			kv("example", "french hotel"),
-			kv("example", "canal barge biography"),
+			kv("example", "gondolas"),
+			kv("example", "canals bridges"),
 			mutedStyle.Width(width).Render("Use plain mode when you want the engine to interpret the full input as text, not as syntax."),
 		}, "\n")
 	}
@@ -191,18 +192,18 @@ func (m model) renderSyntaxHelp(width int) string {
 	rows := []string{
 		sectionTitle.Render("Syntax Mode"),
 		mutedStyle.Width(width).Render("Query-string syntax examples:"),
-		kv("term", "hotel"),
-		kv("phrase", "\"hotel barge\""),
-		kv("must/not", "+hotel -market"),
-		kv("field", "title:hotel"),
-		kv("prefix", "bar*"),
-		kv("group", "+(title:hotel title:french) -market"),
+		kv("term", "gondolas"),
+		kv("phrase", "\"northern Italy\""),
+		kv("must/not", "+canals -cyclists"),
+		kv("field", "title:venice"),
+		kv("prefix", "gond*"),
+		kv("group", "+(title:venice title:kyoto) -canals"),
 		"",
 		sectionTitle.Render("Weight Debug"),
-		kv("term", "title:new"),
-		kv("prefix", "title:new*"),
-		kv("phrase", "abstract:\"new york\""),
-		kv("mixed", "+title:new +abstract:\"new york\""),
+		kv("term", "title:venice"),
+		kv("prefix", "title:ven*"),
+		kv("phrase", "abstract:\"northern Italy\""),
+		kv("mixed", "+title:venice +abstract:canals"),
 		mutedStyle.Width(width).Render("Use syntax mode when you need explicit operators or field-aware queries."),
 	}
 	return strings.Join(rows, "\n")
@@ -218,7 +219,7 @@ func (m model) renderFieldHelp(width int) string {
 		rows = append(rows,
 			kv("shape", "single-field"),
 			mutedStyle.Width(width).Render("Search runs over the document text as one field."),
-			kv("example", "hotel barge"),
+			kv("example", "canals bridges"),
 		)
 		return strings.Join(rows, "\n")
 	}
@@ -228,13 +229,13 @@ func (m model) renderFieldHelp(width int) string {
 		mutedStyle.Width(width).Render(strings.Join(m.fields, ", ")),
 	)
 	if m.mode != searchModeSyntax {
-		rows = append(rows, mutedStyle.Width(width).Render("Press Ctrl+T to use field syntax like title:hotel."))
+		rows = append(rows, mutedStyle.Width(width).Render("Press Ctrl+T to use field syntax like title:venice."))
 		return strings.Join(rows, "\n")
 	}
 
-	rows = append(rows, kv("syntax", m.fields[0]+":hotel"))
+	rows = append(rows, kv("syntax", m.fields[0]+":venice"))
 	if len(m.fields) > 1 {
-		rows = append(rows, kv("combine", "+"+m.fields[0]+":hotel +"+m.fields[1]+":france"))
+		rows = append(rows, kv("combine", "+"+m.fields[0]+":venice +"+m.fields[1]+":venice"))
 	}
 	return strings.Join(rows, "\n")
 }
@@ -258,7 +259,7 @@ func (m model) renderResultsPanel() string {
 		if m.resultsView.Width >= 52 && m.resultsView.Height >= 14 {
 			content = splash(m.resultsView.Width, "idle")
 		} else {
-			content = m.centeredCard("idle", emptyStyle.Render("type a query and press enter"))
+			content = m.centeredCard("idle", emptyStyle.Render("Emys Demo · type a query and press enter"))
 		}
 	} else if len(m.lastResults) == 0 {
 		content = m.centeredCard("sleep", emptyStyle.Render("nothing matched \""+truncateSingleLine(m.lastQuery, 28)+"\""))

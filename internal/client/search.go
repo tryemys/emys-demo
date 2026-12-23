@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
-	"github.com/dariasmyr/fts-engine/demo/internal/corpus"
-	"github.com/dariasmyr/fts-engine/demo/internal/domain/models"
-	"github.com/dariasmyr/fts-engine/v2/pkg/fts"
-	"github.com/dariasmyr/fts-engine/v2/pkg/ftsbuiltin"
-	"github.com/dariasmyr/fts-engine/v2/pkg/ftsstats"
-	"github.com/dariasmyr/fts-engine/v2/pkg/semantic/service"
+	"github.com/tryemys/emys-demo/internal/config"
+	"github.com/tryemys/emys-demo/internal/corpus"
+	"github.com/tryemys/emys-demo/internal/domain/models"
+	"github.com/tryemys/emys/v2/pkg/fts"
+	"github.com/tryemys/emys/v2/pkg/ftsbuiltin"
+	"github.com/tryemys/emys/v2/pkg/ftsstats"
+	"github.com/tryemys/emys/v2/pkg/semantic/service"
 )
 
 func fingerprint(v any) (string, error) {

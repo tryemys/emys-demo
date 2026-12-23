@@ -1,0 +1,44 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: "off"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: go mod tidy -diff
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race -shuffle=on ./...
+      - run: go build -mod=readonly -o bin/ ./cmd/...
+      - name: Index the bundled cities without a model server
+        run: |
+          ./bin/build
+          test "$(wc -l < data/cities/documents.jsonl)" -eq 6
+      - name: Check model scripts
+        run: |
+          sh -n scripts/download-model.sh
+          sh -n scripts/serve.sh
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

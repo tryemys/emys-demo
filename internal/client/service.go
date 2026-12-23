@@ -6,26 +6,26 @@ import (
 	"maps"
 	"time"
 
-	"github.com/dariasmyr/fts-engine/demo/internal/config"
-	pkgfts "github.com/dariasmyr/fts-engine/v2/pkg/fts"
-	"github.com/dariasmyr/fts-engine/v2/pkg/ftsbuiltin"
-	"github.com/dariasmyr/fts-engine/v2/pkg/textproc"
+	"github.com/tryemys/emys-demo/internal/config"
+	"github.com/tryemys/emys/v2/pkg/fts"
+	"github.com/tryemys/emys/v2/pkg/ftsbuiltin"
+	"github.com/tryemys/emys/v2/pkg/textproc"
 )
 
-func selectScorer(kind string) (pkgfts.Scorer, error) {
+func selectScorer(kind string) (fts.Scorer, error) {
 	switch kind {
 	case "", "none":
 		return nil, nil
 	case "bm25":
-		return pkgfts.BM25(), nil
+		return fts.BM25(), nil
 	case "tfidf":
-		return pkgfts.TFIDF(), nil
+		return fts.TFIDF(), nil
 	default:
 		return nil, fmt.Errorf("unknown scorer %q", kind)
 	}
 }
 
-func selectScoringOption(cfg config.FTSConfig) (*pkgfts.Option, error) {
+func selectScoringOption(cfg config.FTSConfig) (*fts.Option, error) {
 	scorer, err := selectScorer(cfg.Scorer)
 	if err != nil {
 		return nil, err
@@ -34,11 +34,11 @@ func selectScoringOption(cfg config.FTSConfig) (*pkgfts.Option, error) {
 		if scorer == nil {
 			return nil, fmt.Errorf("rank profile requires scorer")
 		}
-		return pkgfts.WithRankProfile(pkgfts.RankProfile{
+		return fts.WithRankProfile(fts.RankProfile{
 			Name:         cfg.RankProfile.Name,
 			Base:         scorer,
-			FieldWeights: pkgfts.FieldWeights(maps.Clone(cfg.RankProfile.FieldWeights)),
-			QueryTypeWeights: pkgfts.QueryTypeWeights{
+			FieldWeights: fts.FieldWeights(maps.Clone(cfg.RankProfile.FieldWeights)),
+			QueryTypeWeights: fts.QueryTypeWeights{
 				Term:       cfg.RankProfile.QueryTypeWeights.Term,
 				Prefix:     cfg.RankProfile.QueryTypeWeights.Prefix,
 				Phrase:     cfg.RankProfile.QueryTypeWeights.Phrase,
@@ -49,7 +49,7 @@ func selectScoringOption(cfg config.FTSConfig) (*pkgfts.Option, error) {
 	if scorer == nil {
 		return nil, nil
 	}
-	return pkgfts.WithScorer(scorer), nil
+	return fts.WithScorer(scorer), nil
 }
 
 func rankProfileLabel(profile config.RankProfileConfig) string {
@@ -66,7 +66,7 @@ func rankProfileConfigured(profile config.RankProfileConfig) bool {
 	return len(profile.FieldWeights) > 0 || profile.QueryTypeWeights != (config.QueryTypeWeightsConfig{})
 }
 
-func buildService(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyGenerator, registry *pkgfts.SnapshotRegistry, pipeline textproc.Pipeline) (*pkgfts.Service, bool, error) {
+func buildService(log *slog.Logger, cfg *config.Config, keyGen fts.KeyGenerator, registry *fts.SnapshotRegistry, pipeline textproc.Pipeline) (*fts.Service, bool, error) {
 	if cfg == nil {
 		return nil, false, fmt.Errorf("nil config")
 	}
@@ -76,14 +76,14 @@ func buildService(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyGenerat
 		return nil, false, err
 	}
 
-	serviceOpts := []*pkgfts.Option{pkgfts.WithPipeline(pipeline)}
+	serviceOpts := []*fts.Option{fts.WithPipeline(pipeline)}
 	if scorerOpt != nil {
 		serviceOpts = append(serviceOpts, scorerOpt)
 	}
 	serviceOpts = append(serviceOpts,
-		pkgfts.WithCompactionLoadFactor(cfg.FTS.Compaction.LoadFactor),
-		pkgfts.WithAutoCompactionCheck(cfg.FTS.Compaction.AutoCheck),
-		pkgfts.WithCompactionCallback(func(stats pkgfts.CompactionStats) {
+		fts.WithCompactionLoadFactor(cfg.FTS.Compaction.LoadFactor),
+		fts.WithAutoCompactionCheck(cfg.FTS.Compaction.AutoCheck),
+		fts.WithCompactionCallback(func(stats fts.CompactionStats) {
 			log.Warn("FTS compaction threshold reached",
 				"load_factor", stats.TombstoneLoadFactor,
 				"threshold", cfg.FTS.Compaction.LoadFactor,
@@ -111,29 +111,29 @@ func buildService(log *slog.Logger, cfg *config.Config, keyGen pkgfts.KeyGenerat
 	}
 
 	if searchFilter != nil {
-		serviceOpts = append(serviceOpts, pkgfts.WithFilter(searchFilter))
+		serviceOpts = append(serviceOpts, fts.WithFilter(searchFilter))
 	}
 
-	svc := pkgfts.NewMultiField(func(string) (pkgfts.MutableIndex, error) {
+	svc := fts.NewMultiField(func(string) (fts.MutableIndex, error) {
 		return selectIndex(cfg.FTS.Index)
 	}, keyGen, serviceOpts...)
 	return svc, false, nil
 }
 
-func selectKeyGenerator(kind string) (pkgfts.KeyGenerator, error) {
+func selectKeyGenerator(kind string) (fts.KeyGenerator, error) {
 	switch kind {
 	case "word":
-		return pkgfts.WordKeys, nil
+		return fts.WordKeys, nil
 	default:
 		return nil, fmt.Errorf("unknown keygen %q", kind)
 	}
 }
 
-func selectIndex(name string) (pkgfts.MutableIndex, error) {
+func selectIndex(name string) (fts.MutableIndex, error) {
 	return ftsbuiltin.BuildIndex(name)
 }
 
-func selectFilter(cfg *config.Config) (pkgfts.Filter, error) {
+func selectFilter(cfg *config.Config) (fts.Filter, error) {
 	return ftsbuiltin.BuildFilter(cfg.FTS.Filter, buildFilterOptions(cfg))
 }
 
@@ -157,7 +157,7 @@ func buildFilterOptions(cfg *config.Config) ftsbuiltin.FilterOptions {
 	}
 }
 
-func buildFilterIfNeeded(log *slog.Logger, svc *pkgfts.Service) error {
+func buildFilterIfNeeded(log *slog.Logger, svc *fts.Service) error {
 	if svc == nil {
 		return nil
 	}

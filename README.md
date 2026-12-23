@@ -1,14 +1,28 @@
-# Lexical and semantic search in a terminal
+# Emys Demo
 
-Search [six short city descriptions](testdata/cities.xml) using keywords,
-query syntax or natural language. Both indexes use the same document IDs.
+Explore [Emys](https://github.com/tryemys/emys) in a terminal. Search
+[six city descriptions](testdata/cities.xml) with keywords or query syntax,
+then add a local embedding model to compare natural-language results.
 
 ## Run
 
-For Wikipedia, skip to [full-shard indexing](#full-wikipedia-shard-with-25k-checkpoints).
+Install Go 1.25 or newer. The default lexical search needs only Go and a terminal.
 
-Install Go 1.25+ and `llama-server` (`brew install go llama.cpp` on macOS).
-From `demo/`, download BGE-M3 FP16 once and start the server:
+```sh
+git clone https://github.com/tryemys/emys-demo.git
+cd emys-demo
+go run ./cmd/build
+go run ./cmd/search
+```
+
+Type `canals AND gondolas` and press **Enter** to find Venice. Press
+**Ctrl+C** to exit. The index stays in `data/cities/`; rerun just `search`
+next time. Run all commands below from the repository root.
+
+## Optional: semantic search
+
+Install `llama-server` (`brew install llama.cpp` on macOS).
+Download BGE-M3 FP16 once and start the server:
 
 ```sh
 ./scripts/download-model.sh
@@ -17,7 +31,7 @@ From `demo/`, download BGE-M3 FP16 once and start the server:
 
 The [download script](scripts/download-model.sh) uses `curl` to fetch the
 [GGUF](https://huggingface.co/gpustack/bge-m3-GGUF) (~1.1 GiB), verifies its
-SHA-256 and saves it to `demo/models/bge-m3.gguf` (ignored by Git).
+SHA-256 and saves it to `models/bge-m3.gguf` (ignored by Git).
 
 **Already have the model?** Skip the download and pass its location directly:
 
@@ -29,10 +43,10 @@ The [server script](scripts/serve.sh) accepts absolute paths or paths relative
 to your working directory. An argument overrides `GGUF`, which overrides the
 default file. The file hash identifies the model revision, so moving the same
 file preserves index compatibility. Set `LLAMA_SERVER` to override the binary on PATH.
-For [manual setup](../integrations/llamacpp/README.md#run) or an existing
+For [manual setup](https://github.com/tryemys/emys/tree/v2.0.0-alpha.2/integrations/llamacpp#run) or an existing
 server, skip the script. Stop it with **Ctrl+C** after searching.
 
-In another terminal, also from `demo/`:
+In another terminal, build a separate corpus in `data/cities-bge/`:
 
 ```bash
 go run ./cmd/build -config ./config/config_local_example.yaml
@@ -59,10 +73,9 @@ and **Ctrl+C** to exit. Semantic results show cosine distance (lower is closer).
 
 ## Full Wikipedia shard with 25k checkpoints
 
-Put `enwiki-latest-abstract1.xml.gz` under `demo/data/`. Run the following
-commands from `demo/` in two terminals.
+Put `enwiki-latest-abstract1.xml.gz` under `data/`. Use two terminals.
 
-**Terminal 1 — serve BGE-M3.** [Download or select the model and start the server](#run)
+**Terminal 1 — serve BGE-M3.** [Download or select the model and start the server](#optional-semantic-search)
 and leave it running for indexing and search. If it is already running, skip
 this step. Starting the server alone does not index documents.
 
@@ -81,7 +94,7 @@ go run ./cmd/build -config ./config/config_llamacpp.yaml
 ```
 
 The [batched profile](config/config_llamacpp.yaml) saves the corpus and
-indexes under `./data/wiki-bge-llama-example/`. After `Corpus ready`, start
+indexes under `./data/wiki-bge-llama-quantized/`. After `Corpus ready`, start
 search in terminal 2:
 
 ```sh
@@ -106,10 +119,11 @@ IDs. For 244,014 eligible documents expect ten commits before compaction.
 
 ## Configuration
 
-Paths are relative to `demo/`. Configuration precedence: `-config`, `CONFIG_PATH`,
+Paths are relative to the working directory, including paths in YAML.
+Configuration precedence: `-config`, `EMYS_DEMO_CONFIG`, legacy `CONFIG_PATH`,
 `./config/config_local.yaml`, built-in defaults. Explicit missing files and
 unknown keys are errors. Copy [config_advanced.yaml](config/config_advanced.yaml)
-to `config_local.yaml` for individual storage paths instead of `data_dir`.
+to `config/config_local.yaml` for individual storage paths instead of `data_dir`.
 
 ```yaml
 dump_path: ./testdata/cities.xml
@@ -133,7 +147,7 @@ semantic:
   the stored splitter; `build` rejects conflicting explicit settings.
 - Use `fts.pipeline.preset: custom` for Wikipedia or `observability` for technical
   identifiers. Custom filter settings apply only to `custom`. See the
-  [index comparison](../readme.md#choosing-an-index).
+  [index comparison](https://github.com/tryemys/emys#choosing-an-index).
 - `semantic.build` controls graph construction. You can change `search.ef_search`
   and `persistence.quantize` at open time. Try [high recall](config/config_high_recall.yaml)
   on the prepared cities corpus. Int8 changes in-memory scoring, not disk vectors.
@@ -147,9 +161,8 @@ keep the display file outside both indexes. Enable persistence and `save_on_buil
 for new builds. `build` and `search` determine whether to build or load,
 regardless of `load_on_start`.
 
-Coming from `cmd/fts` on `master`? Run `build` with a fresh `data_dir`.
-The old lexical index alone lacks the display data and state file that
-`search` uses to verify the corpus.
+If you only have a lexical index, run `build` with a fresh `data_dir` to
+create the display data and state file that `search` uses to verify the corpus.
 
 ### Semantic compaction
 
@@ -162,7 +175,7 @@ accepts no thresholds and merges all segments unless already clean and singular.
 Checkpoint pruning keeps at least two generations when available. Final
 `prune: true` reloads and verifies `CURRENT` even after a skipped pass, then
 keeps `retain_generations` including `CURRENT`. A prune error does not undo
-a commit. Size limits and recovery are covered in [semantic persistence](../readme.md#semantic-persistence).
+a commit. Size limits and recovery are covered in [semantic persistence](https://github.com/tryemys/emys#semantic-persistence).
 
 ## Troubleshooting
 
@@ -176,9 +189,24 @@ a commit. Size limits and recovery are covered in [semantic persistence](../read
 
 ## Code guide
 
+The demo uses the public `github.com/tryemys/emys/v2` packages, including
+`github.com/tryemys/emys/v2/integrations/llamacpp`. Go downloads the Emys
+version pinned in [go.mod](go.mod). No sibling checkout or workspace is required.
+
+```sh
+go test -race ./...
+go build -o bin/ ./cmd/...
+./bin/build
+./bin/search
+```
+
 1. [Build](internal/client/build.go) loads documents and builds the
    [lexical fields](internal/client/indexing.go) and [semantic vectors](internal/client/semantic.go).
 2. [Search](internal/client/search.go) opens the saved indexes and loads
    titles, URLs and abstracts from `documents.jsonl`.
 3. [The client adapter](internal/client/app_ui.go) translates library results
    for the [Bubble Tea CUI](internal/adapters/cui/).
+
+## License
+
+[MIT](LICENSE)

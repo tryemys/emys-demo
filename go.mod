@@ -1,4 +1,4 @@
-module github.com/dariasmyr/fts-engine/demo
+module github.com/tryemys/emys-demo
 
 go 1.25.0
 
@@ -6,9 +6,8 @@ require (
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
-	github.com/dariasmyr/fts-engine/integrations/llamacpp v0.0.0
-	github.com/dariasmyr/fts-engine/v2 v2.0.0
 	github.com/lucasb-eyer/go-colorful v1.3.0
+	github.com/tryemys/emys/v2 v2.0.0-alpha.2
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -35,7 +34,3 @@ require (
 	golang.org/x/sys v0.38.0 // indirect
 	golang.org/x/text v0.3.8 // indirect
 )
-
-replace github.com/dariasmyr/fts-engine/v2 => ../
-
-replace github.com/dariasmyr/fts-engine/integrations/llamacpp v0.0.0 => ../integrations/llamacpp
