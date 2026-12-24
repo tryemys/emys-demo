@@ -7,7 +7,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/lucasb-eyer/go-colorful v1.3.0
-	github.com/tryemys/emys/v2 v2.0.0-alpha.2
+	github.com/tryemys/emys/v2 v2.0.0-alpha.3
 	gopkg.in/yaml.v3 v3.0.1
 )
 

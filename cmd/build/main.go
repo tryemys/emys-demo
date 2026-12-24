@@ -14,14 +14,14 @@ import (
 )
 
 func main() {
-	path := flag.String("config", "", "Emys Demo YAML configuration (overrides EMYS_DEMO_CONFIG)")
+	path, model := config.RegisterFlags(flag.CommandLine)
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	cfg, _, err := config.Load(*path)
+	cfg, _, err := config.LoadWithModel(*path, *model)
 	if err == nil {
 		err = client.Build(ctx, slog.Default(), cfg)
 	}

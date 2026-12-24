@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"math"
@@ -13,28 +14,23 @@ import (
 )
 
 type Config struct {
-	Env           string         `yaml:"env"`
+	ModelScoped   bool           `yaml:"-"`
 	DumpPath      string         `yaml:"dump_path"`
 	DataDir       string         `yaml:"data_dir"`
 	DocumentsPath string         `yaml:"documents_path"`
 	MaxDocuments  int            `yaml:"max_documents"`
 	FTS           FTSConfig      `yaml:"fts"`
 	Semantic      SemanticConfig `yaml:"semantic"`
-	Mode          ModeConfig     `yaml:"mode"`
 }
 
 type SemanticConfig struct {
+	ModelProfile        `yaml:",inline"`
+	Model               string                    `yaml:"model"`
 	Enabled             bool                      `yaml:"enabled"`
 	Workers             int                       `yaml:"workers"`
 	DocumentBatch       int                       `yaml:"document_batch"`
 	EmbedBatch          int                       `yaml:"embed_batch"`
 	LlamaURL            string                    `yaml:"llama_url"`
-	Model               string                    `yaml:"model"`
-	Dimensions          int                       `yaml:"dimensions"`
-	ContextTokens       int                       `yaml:"context_tokens"`
-	LlamaRevision       string                    `yaml:"llama_revision"`
-	DocumentPrefix      string                    `yaml:"document_prefix"`
-	QueryPrefix         string                    `yaml:"query_prefix"`
 	CheckpointDocuments int                       `yaml:"checkpoint_documents"`
 	MaxLiveVectors      int                       `yaml:"max_live_vectors"`
 	Build               SemanticBuildConfig       `yaml:"build"`
@@ -67,7 +63,6 @@ type SemanticPersistenceConfig struct {
 	Quantize     bool   `yaml:"quantize"`
 	Enabled      bool   `yaml:"enabled"`
 	Path         string `yaml:"path"`
-	LoadOnStart  bool   `yaml:"load_on_start"`
 	SaveOnBuild  bool   `yaml:"save_on_build"`
 	MaxFileBytes uint64 `yaml:"max_file_bytes"`
 	MaxLoadBytes uint64 `yaml:"max_load_bytes"`
@@ -81,7 +76,6 @@ type SemanticCompactionConfig struct {
 	RetainGenerations     int    `yaml:"retain_generations"`
 	Enabled               bool   `yaml:"enabled"`
 	Prune                 bool   `yaml:"prune"`
-	ProfilePath           string `yaml:"profile_path"`
 }
 
 type FTSConfig struct {
@@ -121,7 +115,6 @@ type PersistenceConfig struct {
 	Format         string `yaml:"format"`
 	Access         string `yaml:"access"`
 	Path           string `yaml:"path"`
-	LoadOnStart    bool   `yaml:"load_on_start"`
 	SaveOnBuild    bool   `yaml:"save_on_build"`
 	BufferSize     int    `yaml:"buffer_size"`
 	FlushThreshold int    `yaml:"flush_threshold"`
@@ -148,10 +141,6 @@ type RibbonConfig struct {
 	MaxAttempts   uint32 `yaml:"max_attempts"`
 }
 
-type ModeConfig struct {
-	Type string `yaml:"type"`
-}
-
 type PipelineConfig struct {
 	Preset      string `yaml:"preset"`
 	Lowercase   bool   `yaml:"lowercase"`
@@ -162,42 +151,72 @@ type PipelineConfig struct {
 	MinLength   int    `yaml:"min_length"`
 }
 
+func decodeYAML(data []byte, path string, dst any) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(dst); err != nil {
+		return fmt.Errorf("read config %q: %w", path, err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("expected a single YAML document in %q", path)
+	}
+	return nil
+}
+
 func Load(configPath string) (*Config, string, error) {
+	return LoadWithModel(configPath, "")
+}
+
+func LoadWithModel(configPath, model string) (*Config, string, error) {
 	cfg := defaultConfig()
 	if configPath == "" {
 		configPath = os.Getenv("EMYS_DEMO_CONFIG")
-	}
-	if configPath == "" {
-		configPath = os.Getenv("CONFIG_PATH")
 	}
 	explicit := configPath != ""
 	if !explicit {
 		configPath = "./config/config_local.yaml"
 	}
-	f, err := os.Open(configPath)
+	data, err := os.ReadFile(configPath)
 	if !explicit && os.IsNotExist(err) {
+		if model != "" {
+			return nil, "", fmt.Errorf("-model requires a corpus YAML; specify -config")
+		}
 		return &cfg, "defaults", nil
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("open config: %w", err)
 	}
-	defer func() { _ = f.Close() }()
 	cfg.DocumentsPath, cfg.FTS.Persistence.Path, cfg.Semantic.Persistence.Path = "", "", ""
-	decoder := yaml.NewDecoder(f)
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&cfg); err != nil {
-		return nil, "", fmt.Errorf("read config %q: %w", configPath, err)
+	if model != "" {
+		if err := checkProfileConflicts(data); err != nil {
+			return nil, "", fmt.Errorf("config %q: %w", configPath, err)
+		}
+		cfg.Semantic.Enabled = true
 	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, "", fmt.Errorf("expected a single YAML document in %q", configPath)
+	if err := decodeYAML(data, configPath, &cfg); err != nil {
+		return nil, "", err
+	}
+	if model != "" {
+		if !cfg.Semantic.Enabled {
+			return nil, "", fmt.Errorf("-model conflicts with semantic.enabled: false")
+		}
+		if cfg.DataDir == "" {
+			return nil, "", fmt.Errorf("-model requires data_dir in the corpus YAML")
+		}
+		cfg.Semantic.ModelProfile, err = loadProfile(configPath, model)
+		if err != nil {
+			return nil, "", err
+		}
+		cfg.Semantic.Model = model
+		cfg.ModelScoped = true
 	}
 	if cfg.DataDir != "" {
 		if cfg.DocumentsPath != "" || cfg.FTS.Persistence.Path != "" || cfg.Semantic.Persistence.Path != "" {
 			return nil, "", fmt.Errorf("use data_dir or individual documents_path and persistence paths, not both")
 		}
-		cfg.DocumentsPath = filepath.Join(cfg.DataDir, "documents.jsonl")
-		cfg.FTS.Persistence.Path = filepath.Join(cfg.DataDir, "fts")
-		cfg.Semantic.Persistence.Path = filepath.Join(cfg.DataDir, "semantic")
+		if !cfg.ModelScoped {
+			cfg.SetCorpusPaths(cfg.DataDir)
+		}
 	}
 	if err := validateConfig(&cfg); err != nil {
 		return nil, "", err
@@ -205,9 +224,15 @@ func Load(configPath string) (*Config, string, error) {
 	return &cfg, configPath, nil
 }
 
+// SetCorpusPaths binds all stores to one directory without changing the base DataDir.
+func (cfg *Config) SetCorpusPaths(dir string) {
+	cfg.DocumentsPath = filepath.Join(dir, "documents.jsonl")
+	cfg.FTS.Persistence.Path = filepath.Join(dir, "fts")
+	cfg.Semantic.Persistence.Path = filepath.Join(dir, "semantic")
+}
+
 func defaultConfig() Config {
 	return Config{
-		Env:           "local",
 		DumpPath:      "./testdata/cities.xml",
 		DocumentsPath: "./data/cities/documents.jsonl",
 		FTS: FTSConfig{
@@ -220,7 +245,6 @@ func defaultConfig() Config {
 				Format:         "snapshot",
 				Access:         "file",
 				Path:           "./data/cities/fts",
-				LoadOnStart:    false,
 				SaveOnBuild:    true,
 				BufferSize:     1048576,
 				FlushThreshold: 262144,
@@ -270,28 +294,31 @@ func defaultConfig() Config {
 			Persistence: SemanticPersistenceConfig{
 				Enabled:      true,
 				Path:         "./data/cities/semantic",
-				LoadOnStart:  true,
 				SaveOnBuild:  true,
 				MaxFileBytes: 1 << 30,
 				MaxLoadBytes: 8 << 30,
 			},
 		},
-		Mode: ModeConfig{Type: "prod"},
 	}
 }
 
 func validateConfig(cfg *Config) error {
 	defaults := defaultConfig()
 
-	if cfg.Env == "" {
-		cfg.Env = defaults.Env
-	}
-
 	if cfg.DumpPath == "" {
 		cfg.DumpPath = defaults.DumpPath
 	}
-	if cfg.DocumentsPath == "" {
-		cfg.DocumentsPath = defaults.DocumentsPath
+	// Profile paths stay unset until the server confirms the model contract.
+	if !cfg.ModelScoped {
+		if cfg.DocumentsPath == "" {
+			cfg.DocumentsPath = defaults.DocumentsPath
+		}
+		if cfg.FTS.Persistence.Path == "" {
+			cfg.FTS.Persistence.Path = defaults.FTS.Persistence.Path
+		}
+		if cfg.Semantic.Persistence.Path == "" {
+			cfg.Semantic.Persistence.Path = defaults.Semantic.Persistence.Path
+		}
 	}
 	if c := cfg.Semantic.Chunking; c != nil {
 		if err := c.Config().Validate(); err != nil {
@@ -329,10 +356,6 @@ func validateConfig(cfg *Config) error {
 		cfg.FTS.Persistence.Access = defaults.FTS.Persistence.Access
 	}
 
-	if cfg.FTS.Persistence.Path == "" {
-		cfg.FTS.Persistence.Path = defaults.FTS.Persistence.Path
-	}
-
 	if cfg.FTS.Persistence.BufferSize <= 0 {
 		cfg.FTS.Persistence.BufferSize = defaults.FTS.Persistence.BufferSize
 	}
@@ -348,9 +371,6 @@ func validateConfig(cfg *Config) error {
 		cfg.FTS.Pipeline.Preset = defaults.FTS.Pipeline.Preset
 	}
 
-	if cfg.Mode.Type == "" {
-		cfg.Mode.Type = defaults.Mode.Type
-	}
 	if cfg.Semantic.Dimensions < 0 || cfg.Semantic.ContextTokens < 0 {
 		return fmt.Errorf("semantic.dimensions and semantic.context_tokens must be non-negative")
 	}
@@ -387,9 +407,6 @@ func validateConfig(cfg *Config) error {
 	}
 	if cfg.Semantic.Search.EfSearch == 0 {
 		cfg.Semantic.Search.EfSearch = defaults.Semantic.Search.EfSearch
-	}
-	if cfg.Semantic.Persistence.Path == "" {
-		cfg.Semantic.Persistence.Path = defaults.Semantic.Persistence.Path
 	}
 	if cfg.Semantic.Persistence.MaxFileBytes == 0 {
 		cfg.Semantic.Persistence.MaxFileBytes = defaults.Semantic.Persistence.MaxFileBytes
@@ -502,17 +519,6 @@ func validateConfig(cfg *Config) error {
 		if cfg.FTS.Ribbon.MaxAttempts == 0 {
 			return fmt.Errorf("ribbon max_attempts must be > 0")
 		}
-	}
-
-	switch cfg.Mode.Type {
-	case "prod":
-	case "experiment":
-		return fmt.Errorf("mode.type: experiment moved to benchmarks/cmd/semantic-live (-mode both or lexical)")
-	default:
-		return fmt.Errorf("unknown mode type: %s", cfg.Mode.Type)
-	}
-	if cfg.Semantic.Compaction.ProfilePath != "" {
-		return fmt.Errorf("semantic.compaction.profile_path moved to benchmarks/cmd/semantic-live -compact=full -profiles=DIR")
 	}
 
 	return nil

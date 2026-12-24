@@ -173,7 +173,7 @@ func TestPopulateSemanticDocumentsCheckpointsAndResumes(t *testing.T) {
 	cfg := config.SemanticConfig{
 		Workers: 2, CheckpointDocuments: 2, MaxLiveVectors: 512,
 		Build:       config.SemanticBuildConfig{MaxNeighbors: 4, EfConstruction: 16},
-		Persistence: config.SemanticPersistenceConfig{Path: root, Enabled: true, LoadOnStart: true},
+		Persistence: config.SemanticPersistenceConfig{Path: root, Enabled: true},
 	}
 	memory, err := newSemanticRuntime(t.Context(), log, cfg, client)
 	if err != nil || memory.service.Statistics().Storage != nil {
@@ -207,11 +207,6 @@ func TestPopulateSemanticDocumentsCheckpointsAndResumes(t *testing.T) {
 	if checkpoint.ID != 3 {
 		t.Fatalf("generation = %d, want 3", checkpoint.ID)
 	}
-	cfg.Persistence.LoadOnStart = false
-	if _, err := newSemanticRuntime(t.Context(), log, cfg, client); !errors.Is(err, index.ErrGenerationExists) {
-		t.Fatalf("create over existing root: %v", err)
-	}
-	cfg.Persistence.LoadOnStart = true
 	cfg.Persistence.SaveOnBuild = false
 	reader, err := newSemanticRuntime(t.Context(), log, cfg, client)
 	if err != nil {

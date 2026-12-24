@@ -8,8 +8,7 @@ type DocumentBase struct {
 
 type Document struct {
 	DocumentBase
-	ID      string `json:"id"`
-	Extract string `json:"extract"`
+	ID string `json:"id"`
 }
 
 type ResultData struct {

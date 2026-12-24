@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/tryemys/emys-demo/internal/config"
 	"github.com/tryemys/emys-demo/internal/corpus"
@@ -37,8 +36,7 @@ func semanticSettings(cfg config.SemanticConfig) (string, error) {
 	return fingerprint(struct {
 		Build    config.SemanticBuildConfig
 		Capacity int
-		Truncate bool // Preserve the fingerprint of existing non-truncating stores.
-	}{cfg.Build, cfg.MaxLiveVectors, false})
+	}{cfg.Build, cfg.MaxLiveVectors})
 }
 
 func lexical(log *slog.Logger, cfg config.Config, load bool) (*fts.Service, *fts.SnapshotRegistry, error) {
@@ -54,8 +52,7 @@ func lexical(log *slog.Logger, cfg config.Config, load bool) (*fts.Service, *fts
 	if err != nil {
 		return nil, nil, err
 	}
-	cfg.FTS.Persistence.LoadOnStart = load
-	svc, _, err := buildService(log, &cfg, keyGen, registry, pipeline)
+	svc, err := buildService(log, &cfg, keyGen, registry, pipeline, load)
 	return svc, registry, err
 }
 
@@ -67,7 +64,7 @@ func checkLexical(ctx context.Context, cfg *config.Config, state corpus.State) e
 	if settings != state.Settings {
 		return errors.New("incompatible lexical settings; run build with fresh paths")
 	}
-	actual, err := corpus.LexicalStamp(ctx, cfg.FTS.Persistence.Path, !strings.HasPrefix(state.Lexical, "stat:"))
+	actual, err := corpus.LexicalStamp(ctx, cfg.FTS.Persistence.Path)
 	if err != nil {
 		return fmt.Errorf("check lexical files (run build): %w", err)
 	}
@@ -78,12 +75,13 @@ func checkLexical(ctx context.Context, cfg *config.Config, state corpus.State) e
 }
 
 func openSearch(ctx context.Context, log *slog.Logger, cfg *config.Config) (*serviceAdapter, map[string]models.Document, error) {
-	if !cfg.FTS.Persistence.Enabled || (cfg.Semantic.Enabled && !cfg.Semantic.Persistence.Enabled) {
-		return nil, nil, errors.New("search requires persistence.enabled for every enabled index; run build first")
+	cfg, provider, err := resolveCorpus(ctx, log, *cfg)
+	if err != nil {
+		return nil, nil, err
 	}
 	state, err := corpus.ReadState(cfg.DocumentsPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, fmt.Errorf("no prepared corpus; use 'go run ./cmd/build' with the same -config: %w", err)
+		return nil, nil, fmt.Errorf("no prepared corpus; %s: %w", buildHint(cfg), err)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -112,11 +110,7 @@ func openSearch(ctx context.Context, log *slog.Logger, cfg *config.Config) (*ser
 			return nil, nil, errors.New("semantic build settings changed; use the original settings or run build with a new data_dir")
 		}
 		if _, err := os.Stat(filepath.Join(cfg.Semantic.Persistence.Path, "CURRENT")); err != nil {
-			return nil, nil, fmt.Errorf("check semantic store (run build): %w", err)
-		}
-		provider, err := connect(ctx, cfg.Semantic)
-		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("check semantic store (%s): %w", buildHint(cfg), err)
 		}
 		engine.semanticService, err = service.Open(ctx, provider, semanticOpenOptions(cfg.Semantic.Persistence))
 		if err != nil {
@@ -128,6 +122,14 @@ func openSearch(ctx context.Context, log *slog.Logger, cfg *config.Config) (*ser
 		engine.semanticSearch.EfSearch = cfg.Semantic.Search.EfSearch
 	}
 	return engine, docs, nil
+}
+
+func buildHint(cfg *config.Config) string {
+	command := "go run ./cmd/build"
+	if cfg.ModelScoped {
+		command += " -model " + cfg.Semantic.Model
+	}
+	return "use '" + command + "' with the same -config"
 }
 
 func Search(ctx context.Context, log *slog.Logger, cfg *config.Config) error {

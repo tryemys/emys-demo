@@ -181,7 +181,7 @@ func TestBuildServiceUsesConfiguredRankProfile(t *testing.T) {
 	}
 }
 
-func TestBuildServiceRejectsLegacyPersistence(t *testing.T) {
+func TestBuildServiceRejectsIncompatibleSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	file, err := os.Create(filepath.Join(dir, "index.fidx"))
 	if err != nil {
@@ -220,22 +220,20 @@ func TestBuildServiceRejectsLegacyPersistence(t *testing.T) {
 		t.Fatalf("RegisterSnapshotCodecs() error = %v", err)
 	}
 	cfg := &config.Config{
-		Mode: config.ModeConfig{Type: "prod"},
 		FTS: config.FTSConfig{
 			Index:  "slicedradix",
 			Filter: "none",
 			Persistence: config.PersistenceConfig{
-				Enabled:     true,
-				Format:      "snapshot",
-				Path:        dir,
-				LoadOnStart: true,
+				Enabled: true,
+				Format:  "snapshot",
+				Path:    dir,
 			},
 		},
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc, loaded, err := buildService(log, cfg, fts.WordKeys, registry, textproc.DefaultEnglishPipeline())
-	if !errors.Is(err, fts.ErrPersistenceRebuildRequired) || loaded || svc != nil {
-		t.Fatalf("expected incompatible snapshot, got loaded=%v err=%v", loaded, err)
+	svc, err := buildService(log, cfg, fts.WordKeys, registry, textproc.DefaultEnglishPipeline(), true)
+	if !errors.Is(err, fts.ErrPersistenceRebuildRequired) || svc != nil {
+		t.Fatalf("expected incompatible snapshot, got err=%v", err)
 	}
 }
 
@@ -287,8 +285,7 @@ func TestIndexDocumentUsesNamedFields(t *testing.T) {
 			Title:    "James Doe",
 			Abstract: "Australian hotel",
 		},
-		ID:      "doc-a",
-		Extract: "Long biography extract",
+		ID: "doc-a",
 	}
 
 	if err := indexDocument(context.Background(), svc, doc); err != nil {
@@ -296,8 +293,8 @@ func TestIndexDocumentUsesNamedFields(t *testing.T) {
 	}
 
 	fields := svc.Fields()
-	if len(fields) != 3 || fields[0] != "abstract" || fields[1] != "extract" || fields[2] != "title" {
-		t.Fatalf("Fields() = %v, want [abstract extract title]", fields)
+	if len(fields) != 2 || fields[0] != "abstract" || fields[1] != "title" {
+		t.Fatalf("Fields() = %v, want [abstract title]", fields)
 	}
 
 	res, err := svc.SearchText(context.Background(), "title:james", fts.SearchOptions{MaxResults: 10})

@@ -8,21 +8,6 @@ import (
 	"testing"
 )
 
-func TestRetiredExperimentOptions(t *testing.T) {
-	for _, field := range []string{"mode.type", "semantic.compaction.profile_path"} {
-		cfg := defaultConfig()
-		if field == "mode.type" {
-			cfg.Mode.Type = "experiment"
-		} else {
-			cfg.Semantic.Compaction.ProfilePath = "profiles"
-		}
-		err := validateConfig(&cfg)
-		if err == nil || !strings.Contains(err.Error(), "semantic-live") {
-			t.Fatalf("%s: expected migration instructions, got %v", field, err)
-		}
-	}
-}
-
 func TestLoadReadsQueryTypeWeights(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	data := []byte(`fts:
@@ -100,15 +85,57 @@ func TestLoadReadsMaxDocuments(t *testing.T) {
 	}
 }
 
+func TestConfigPrecedence(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("EMYS_DEMO_CONFIG", "")
+	cfg, source, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source != "defaults" || cfg.Semantic.Enabled || cfg.DumpPath != "./testdata/cities.xml" ||
+		cfg.DocumentsPath != "./data/cities/documents.jsonl" || cfg.FTS.Persistence.Path != "./data/cities/fts" ||
+		cfg.Semantic.Persistence.Path != "./data/cities/semantic" {
+		t.Fatalf("unexpected defaults from %q: %+v", source, cfg)
+	}
+
+	if err := os.Mkdir("config", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"config_local", "env", "flag"} {
+		path := filepath.Join("config", name+".yaml")
+		if err := os.WriteFile(path, []byte("data_dir: "+name+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, flag, env, want string
+	}{
+		{"local file", "", "", "config_local"},
+		{"EMYS_DEMO_CONFIG", "", "config/env.yaml", "env"},
+		{"-config", "config/flag.yaml", "config/env.yaml", "flag"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("EMYS_DEMO_CONFIG", tc.env)
+			cfg, source, err := Load(tc.flag)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if filepath.Clean(source) != filepath.Join("config", tc.want+".yaml") ||
+				cfg.DocumentsPath != filepath.Join(tc.want, "documents.jsonl") {
+				t.Fatalf("source=%q documents=%q, want %s", source, cfg.DocumentsPath, tc.want)
+			}
+		})
+	}
+}
+
 func TestSemanticHNSWProfiles(t *testing.T) {
 	for file, ef := range map[string]int{
-		"config_local_example.yaml": 96,
-		"config_high_recall.yaml":   200,
-		"config_advanced.yaml":      96,
+		"cities.yaml":    96,
+		"wikipedia.yaml": 200,
 	} {
 		t.Run(file, func(t *testing.T) {
 			path := filepath.Join("..", "..", "config", file)
-			cfg, source, err := Load(path)
+			cfg, source, err := LoadWithModel(path, "bge-m3")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,15 +147,18 @@ func TestSemanticHNSWProfiles(t *testing.T) {
 			if cfg.Semantic.EmbedBatch != 32 || cfg.Semantic.DocumentPrefix != "" || cfg.Semantic.QueryPrefix != "" {
 				t.Fatalf("%s: expected batches of 32 without prefixes", file)
 			}
-			if file != "config_advanced.yaml" {
-				if cfg.DocumentsPath != filepath.Join("data", "cities-bge", "documents.jsonl") ||
-					cfg.FTS.Persistence.Path != filepath.Join("data", "cities-bge", "fts") ||
-					cfg.Semantic.Persistence.Path != filepath.Join("data", "cities-bge", "semantic") {
-					t.Fatalf("unexpected output paths for %s", file)
+			if file == "wikipedia.yaml" {
+				if cfg.DumpPath != "./data/enwiki-latest-abstract1.xml.gz" || !cfg.Semantic.Persistence.Quantize ||
+					cfg.Semantic.DocumentBatch != 32 || cfg.Semantic.CheckpointDocuments != 25_000 {
+					t.Fatalf("unexpected Wikipedia settings: %+v", cfg)
 				}
+			} else {
 				if _, err := os.Stat(filepath.Join("..", "..", cfg.DumpPath)); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if cfg.DocumentsPath != "" || cfg.FTS.Persistence.Path != "" || cfg.Semantic.Persistence.Path != "" {
+				t.Fatalf("paths selected before resolving model: %+v", cfg)
 			}
 		})
 	}
@@ -158,7 +188,6 @@ func TestLoadRejectsAmbiguousConfig(t *testing.T) {
 
 func TestValidateConfigAppliesFallbacksFromDefaultConfig(t *testing.T) {
 	cfg := defaultConfig()
-	cfg.Env = ""
 	cfg.DumpPath = ""
 	cfg.FTS.Index = ""
 	cfg.FTS.KeyGen = ""
@@ -180,7 +209,6 @@ func TestValidateConfigAppliesFallbacksFromDefaultConfig(t *testing.T) {
 	cfg.Semantic.Persistence.Path = ""
 	cfg.Semantic.Persistence.MaxFileBytes = 0
 	cfg.Semantic.Persistence.MaxLoadBytes = 0
-	cfg.Mode.Type = ""
 
 	if err := validateConfig(&cfg); err != nil {
 		t.Fatalf("validateConfig() error = %v", err)
@@ -265,7 +293,6 @@ func TestConfigStructsDoNotUseEnvDefaults(t *testing.T) {
 		reflect.TypeOf(BloomConfig{}),
 		reflect.TypeOf(CuckooConfig{}),
 		reflect.TypeOf(RibbonConfig{}),
-		reflect.TypeOf(ModeConfig{}),
 		reflect.TypeOf(PipelineConfig{}),
 		reflect.TypeOf(SemanticConfig{}),
 		reflect.TypeOf(SemanticSearchConfig{}),

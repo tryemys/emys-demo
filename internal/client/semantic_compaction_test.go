@@ -34,9 +34,8 @@ func TestRunSemanticCompactionSavesThenVerifiesAndPrunesOnSkippedRun(t *testing.
 
 	generation := semanticService.Statistics().Storage.Generation
 	runtimeState := &semanticRuntime{
-		service:        semanticService,
-		loadedFromDisk: true,
-		openOptions:    service.OpenOptions{Path: root, Limits: index.DefaultLimits()},
+		service:     semanticService,
+		openOptions: service.OpenOptions{Path: root, Limits: index.DefaultLimits()},
 		compaction: config.SemanticCompactionConfig{
 			Enabled: true,
 			Prune:   false,
