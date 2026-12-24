@@ -1,0 +1,6 @@
+dump_path: ./testdata/cities.xml
+data_dir: ./data/cities
+
+semantic:
+  enabled: true
+  llama_url: http://127.0.0.1:8080

@@ -127,8 +127,7 @@ func Load(ctx context.Context, path, digest string) (map[string]models.Document,
 }
 
 // LexicalStamp detects accidental changes without reading the index twice.
-// Only pre-stamp demo sets need the original content checksum.
-func LexicalStamp(ctx context.Context, root string, legacy bool) (string, error) {
+func LexicalStamp(ctx context.Context, root string) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -144,19 +143,6 @@ func LexicalStamp(ctx context.Context, root string, legacy bool) (string, error)
 		if err != nil {
 			return err
 		}
-		if legacy {
-			f, err := os.Open(path)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = f.Close() }()
-			file := sha256.New()
-			if _, err := io.Copy(file, f); err != nil {
-				return err
-			}
-			_, _ = fmt.Fprintf(h, "%q:%x\n", name, file.Sum(nil))
-			return nil
-		}
 		info, err := d.Info()
 		if err != nil {
 			return err
@@ -164,9 +150,5 @@ func LexicalStamp(ctx context.Context, root string, legacy bool) (string, error)
 		_, _ = fmt.Fprintf(h, "%q:%d:%d\n", name, info.Size(), info.ModTime().UnixNano())
 		return nil
 	})
-	stamp := fmt.Sprintf("%x", h.Sum(nil))
-	if !legacy {
-		stamp = "stat:" + stamp
-	}
-	return stamp, err
+	return fmt.Sprintf("stat:%x", h.Sum(nil)), err
 }

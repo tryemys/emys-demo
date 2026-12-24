@@ -13,15 +13,12 @@ func indexDocument(ctx context.Context, service *fts.Service, doc models.Documen
 	if service == nil {
 		return fmt.Errorf("nil service")
 	}
-	fields := make(map[string]document.FieldData, 3)
+	fields := make(map[string]document.FieldData, 2)
 	if doc.Title != "" {
 		fields["title"] = document.FieldData{Text: doc.Title}
 	}
 	if doc.Abstract != "" {
 		fields["abstract"] = document.FieldData{Text: doc.Abstract}
-	}
-	if doc.Extract != "" {
-		fields["extract"] = document.FieldData{Text: doc.Extract}
 	}
 	if len(fields) == 0 {
 		return nil

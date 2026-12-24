@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/tryemys/emys-demo/internal/config"
 	"github.com/tryemys/emys-demo/internal/domain/models"
@@ -23,7 +25,6 @@ type semanticRuntime struct {
 	client embedding.Client
 
 	service        *service.Service
-	loadedFromDisk bool
 	openOptions    service.OpenOptions
 	readOnly       bool
 	batch          service.BatchOptions
@@ -43,7 +44,7 @@ func (s *semanticRuntime) resolveSaveError(ctx context.Context, err error) error
 	if loaded == nil {
 		return errors.Join(err, errors.New("reload did not restore a model-backed service"))
 	}
-	s.service, s.loadedFromDisk = loaded, true
+	s.service = loaded
 	return fmt.Errorf("reloaded CURRENT generation %d after uncertain write: %w", loaded.Statistics().Storage.Generation.ID, err)
 }
 
@@ -54,11 +55,13 @@ func generationID(stats service.Statistics) uint64 {
 	return stats.Storage.Generation.ID
 }
 
-func connect(ctx context.Context, cfg config.SemanticConfig) (embedding.Client, error) {
+func connect(ctx context.Context, s config.SemanticConfig) (embedding.Client, error) {
 	return llamacpp.New(ctx, llamacpp.Config{
-		BaseURL: cfg.LlamaURL, Model: cfg.Model, Revision: cfg.LlamaRevision,
-		Dimensions: cfg.Dimensions, ContextTokens: cfg.ContextTokens,
-		DocumentPrefix: cfg.DocumentPrefix, QueryPrefix: cfg.QueryPrefix,
+		// A cold route may download the GGUF before answering the embedding probe.
+		HTTPClient: &http.Client{Timeout: 15 * time.Minute},
+		BaseURL:    s.LlamaURL, Model: s.Model, Revision: s.LlamaRevision,
+		Dimensions: s.Dimensions, ContextTokens: s.ContextTokens,
+		DocumentPrefix: s.DocumentPrefix, QueryPrefix: s.QueryPrefix,
 	})
 }
 
@@ -81,7 +84,7 @@ func newSemanticRuntime(ctx context.Context, log *slog.Logger, cfg config.Semant
 		openOptions:    semanticOpenOptions(p),
 		compaction:     cfg.Compaction,
 	}
-	if p.Enabled && p.LoadOnStart {
+	if p.Enabled {
 		if _, statErr := os.Lstat(filepath.Join(p.Path, "CURRENT")); statErr == nil {
 			loaded, loadErr := service.Open(ctx, client, runtimeState.openOptions)
 			if loadErr != nil {
@@ -92,7 +95,6 @@ func newSemanticRuntime(ctx context.Context, log *slog.Logger, cfg config.Semant
 			if runtimeState.readOnly {
 				log.Warn("Semantic save_on_build is false: existing index requires complete corpus coverage; writes disabled")
 			}
-			runtimeState.loadedFromDisk = true
 			log.Info("Loaded semantic index", "path", cfg.Persistence.Path, "generation", loaded.Statistics().Storage.Generation.ID)
 			return runtimeState, nil
 		} else if !os.IsNotExist(statErr) {
@@ -148,7 +150,7 @@ func populateSemanticDocuments(
 	}
 	missing := make([]models.Document, 0, len(documents)-min(len(documents), len(existingIDs)))
 	for _, doc := range documents {
-		if strings.TrimSpace(doc.Title) == "" && strings.TrimSpace(doc.Abstract) == "" && strings.TrimSpace(doc.Extract) == "" {
+		if strings.TrimSpace(doc.Title) == "" && strings.TrimSpace(doc.Abstract) == "" {
 			continue
 		}
 		if _, exists := existingIDs[document.ID(doc.ID)]; !exists {
@@ -235,8 +237,8 @@ func addSemanticGroup(ctx context.Context, svc *service.Service, group []models.
 }
 
 func semanticDocument(doc models.Document) document.Document {
-	parts := make([]string, 0, 3)
-	for _, text := range []string{doc.Title, doc.Abstract, doc.Extract} {
+	parts := make([]string, 0, 2)
+	for _, text := range []string{doc.Title, doc.Abstract} {
 		if text = strings.TrimSpace(text); text != "" {
 			parts = append(parts, text)
 		}

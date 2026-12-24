@@ -13,35 +13,9 @@ import (
 	"github.com/tryemys/emys-demo/internal/config"
 	"github.com/tryemys/emys-demo/internal/corpus"
 	"github.com/tryemys/emys-demo/internal/domain/models"
+	"github.com/tryemys/emys/v2/pkg/embedding"
 	"github.com/tryemys/emys/v2/pkg/semantic/index"
 )
-
-func validatePaths(cfg *config.Config) error {
-	if !cfg.FTS.Persistence.Enabled || (cfg.Semantic.Enabled && !cfg.Semantic.Persistence.Enabled) {
-		return errors.New("build requires persistence.enabled for every enabled index")
-	}
-	paths := []string{cfg.DocumentsPath, cfg.DocumentsPath + ".state.json", cfg.DumpPath, cfg.FTS.Persistence.Path}
-	if cfg.Semantic.Enabled {
-		paths = append(paths, cfg.Semantic.Persistence.Path)
-	}
-	for i, path := range paths {
-		if path == "" {
-			return errors.New("empty corpus or index path")
-		}
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			return err
-		}
-		for _, other := range paths[:i] {
-			sep := string(filepath.Separator)
-			if strings.HasPrefix(abs+sep, other+sep) || strings.HasPrefix(other+sep, abs+sep) {
-				return fmt.Errorf("use disjoint paths for dump, documents and indexes: %s overlaps %s", abs, other)
-			}
-		}
-		paths[i] = abs
-	}
-	return nil
-}
 
 func loadSource(ctx context.Context, log *slog.Logger, cfg *config.Config) ([]models.Document, error) {
 	docs, err := wiki.New(log, cfg.DumpPath, cfg.MaxDocuments).LoadDocuments(ctx)
@@ -70,7 +44,8 @@ func loadSource(ctx context.Context, log *slog.Logger, cfg *config.Config) ([]mo
 }
 
 func Build(ctx context.Context, log *slog.Logger, cfg *config.Config) error {
-	if err := validatePaths(cfg); err != nil {
+	cfg, provider, err := resolveCorpus(ctx, log, *cfg)
+	if err != nil {
 		return err
 	}
 	docs, err := loadSource(ctx, log, cfg)
@@ -133,7 +108,7 @@ func Build(ctx context.Context, log *slog.Logger, cfg *config.Config) error {
 	}
 	var runtime *semanticRuntime
 	if cfg.Semantic.Enabled {
-		runtime, err = prepareSemantic(ctx, log, cfg.Semantic, docs, &state, fresh)
+		runtime, err = prepareSemantic(ctx, log, cfg.Semantic, provider, &state, fresh)
 		if err != nil {
 			return err
 		}
@@ -209,7 +184,7 @@ func prepareLexical(ctx context.Context, log *slog.Logger, cfg config.Config, do
 	if err := savePersistenceIfEnabled(ctx, log, &cfg, svc, registry); err != nil {
 		return err
 	}
-	state.Lexical, err = corpus.LexicalStamp(ctx, stage, false)
+	state.Lexical, err = corpus.LexicalStamp(ctx, stage)
 	if err != nil {
 		return err
 	}
@@ -221,7 +196,14 @@ func prepareLexical(ctx context.Context, log *slog.Logger, cfg config.Config, do
 	return os.Rename(stage, target)
 }
 
-func prepareSemantic(ctx context.Context, log *slog.Logger, cfg config.SemanticConfig, docs []models.Document, state *corpus.State, fresh bool) (*semanticRuntime, error) {
+func prepareSemantic(
+	ctx context.Context,
+	log *slog.Logger,
+	cfg config.SemanticConfig,
+	provider embedding.Client,
+	state *corpus.State,
+	fresh bool,
+) (*semanticRuntime, error) {
 	settings, err := semanticSettings(cfg)
 	if err != nil {
 		return nil, err
@@ -230,10 +212,6 @@ func prepareSemantic(ctx context.Context, log *slog.Logger, cfg config.SemanticC
 		return nil, errors.New("semantic build settings changed; run build with a new data_dir")
 	}
 	state.SemanticSettings = settings
-	provider, err := connect(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
 	p := cfg.Persistence
 	_, err = os.Stat(filepath.Join(p.Path, "CURRENT"))
 	if err != nil && !os.IsNotExist(err) {
@@ -242,16 +220,28 @@ func prepareSemantic(ctx context.Context, log *slog.Logger, cfg config.SemanticC
 	if err != nil && (!fresh || !p.SaveOnBuild) {
 		return nil, fmt.Errorf("missing semantic CURRENT; use a fresh set with save_on_build=true: %w", err)
 	}
-	cfg.Persistence.LoadOnStart = true
+	if os.IsNotExist(err) {
+		entries, err := os.ReadDir(p.Path)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		if len(entries) != 0 {
+			return nil, errors.New("nonempty semantic directory without CURRENT; choose a fresh data_dir")
+		}
+	}
 	r, err := newSemanticRuntime(ctx, log, cfg, provider)
 	if err != nil {
 		return nil, err
+	}
+	stats := r.service.Statistics()
+	if fresh && stats.Documents != 0 {
+		return nil, errors.New("existing semantic documents without preparation metadata; choose a fresh data_dir")
 	}
 	info, err := index.Inspect(ctx, p.Path, r.openOptions.Limits)
 	if err != nil {
 		return nil, err
 	}
-	if info.Generation != r.service.Statistics().Storage.Generation ||
+	if info.Generation != stats.Storage.Generation ||
 		(!fresh && info.IndexID != state.IndexID) || (state.Ready && info.Generation != state.Generation) {
 		return nil, errors.New("unexpected semantic index or generation; verify paths before preparing")
 	}
@@ -264,14 +254,5 @@ func prepareSemantic(ctx context.Context, log *slog.Logger, cfg config.SemanticC
 		return nil, errors.New("incompatible semantic build parameters; use original settings or a new store")
 	}
 	state.IndexID = info.IndexID
-	if fresh && r.loadedFromDisk && r.service.Statistics().Documents > 0 {
-		// With no previous preparation metadata a strict subset could be an
-		// unrelated corpus. Verify full ID equality before adopting a legacy store.
-		r.readOnly = true
-		if err := populateSemanticDocuments(ctx, log, r, docs); err != nil {
-			return nil, fmt.Errorf("legacy semantic IDs do not match; use the original dump or a fresh semantic path: %w", err)
-		}
-		r.readOnly = !p.SaveOnBuild
-	}
 	return r, nil
 }

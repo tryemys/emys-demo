@@ -66,14 +66,14 @@ func rankProfileConfigured(profile config.RankProfileConfig) bool {
 	return len(profile.FieldWeights) > 0 || profile.QueryTypeWeights != (config.QueryTypeWeightsConfig{})
 }
 
-func buildService(log *slog.Logger, cfg *config.Config, keyGen fts.KeyGenerator, registry *fts.SnapshotRegistry, pipeline textproc.Pipeline) (*fts.Service, bool, error) {
+func buildService(log *slog.Logger, cfg *config.Config, keyGen fts.KeyGenerator, registry *fts.SnapshotRegistry, pipeline textproc.Pipeline, load bool) (*fts.Service, error) {
 	if cfg == nil {
-		return nil, false, fmt.Errorf("nil config")
+		return nil, fmt.Errorf("nil config")
 	}
 
 	scorerOpt, err := selectScoringOption(cfg.FTS)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
 	serviceOpts := []*fts.Option{fts.WithPipeline(pipeline)}
@@ -94,20 +94,20 @@ func buildService(log *slog.Logger, cfg *config.Config, keyGen fts.KeyGenerator,
 		}),
 	)
 
-	if cfg.FTS.Persistence.LoadOnStart {
+	if load {
 		svc, ok, err := tryLoadPersistence(log, cfg, keyGen, registry, serviceOpts)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if !ok {
-			return nil, false, fmt.Errorf("missing lexical index at %s; run build", cfg.FTS.Persistence.Path)
+			return nil, fmt.Errorf("missing lexical index at %s; run build", cfg.FTS.Persistence.Path)
 		}
-		return svc, true, nil
+		return svc, nil
 	}
 
 	searchFilter, err := selectFilter(cfg)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
 	if searchFilter != nil {
@@ -117,7 +117,7 @@ func buildService(log *slog.Logger, cfg *config.Config, keyGen fts.KeyGenerator,
 	svc := fts.NewMultiField(func(string) (fts.MutableIndex, error) {
 		return selectIndex(cfg.FTS.Index)
 	}, keyGen, serviceOpts...)
-	return svc, false, nil
+	return svc, nil
 }
 
 func selectKeyGenerator(kind string) (fts.KeyGenerator, error) {

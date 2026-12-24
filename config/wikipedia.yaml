@@ -1,0 +1,15 @@
+dump_path: ./data/enwiki-latest-abstract1.xml.gz
+max_documents: 0
+data_dir: ./data/wikipedia
+
+semantic:
+  enabled: true
+  llama_url: http://127.0.0.1:8080
+  workers: 2
+  document_batch: 32
+  embed_batch: 32
+  checkpoint_documents: 25000
+  search:
+    ef_search: 200
+  persistence:
+    quantize: true
